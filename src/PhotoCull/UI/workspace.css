@@ -94,7 +94,7 @@ button:focus { outline:none }
 .aiGroups { max-height:195px;overflow:auto }
 .aiPick { position:absolute;top:6px;left:6px;padding:3px 6px;background:#171a20d9;color:#d9edff;font-size:11px;font-style:normal;border-radius:4px }
 #aiList progress { width:100%;accent-color:var(--c-accent) }
-#aiList>.btn { margin:3px 0;padding:0 7px }
+#aiList .btn { margin:3px 0;padding:0 7px }
 #ctxMenu .tools { padding:5px }
 #ctxMenu>.btn { overflow:hidden;max-width:280px;text-overflow:ellipsis;white-space:nowrap }
 .app.immersive .zoomtools { bottom:70px }
@@ -150,7 +150,7 @@ button:focus { outline:none }
 .blink {color:#de9038}
 .eyeTitle {border-top:1px solid var(--border);margin-top:10px;padding:10px 0 4px;font-size:12px}
 .eyeTitle small {display:block;opacity:.68;margin-top:4px}
-#aiList>.btn {font-size:12px;margin-right:3px}
+#aiList .btn {font-size:12px;margin-right:3px}
 #aiList .aiGroups {max-height:122px}
 #toast {cursor:pointer;pointer-events:auto}
 #toast:not(.show) {pointer-events:none}

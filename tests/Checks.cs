@@ -317,6 +317,25 @@ internal sealed partial class Studio
         await Run("action('close');action('ai-0')");
         await Wait("visible.length>=2 && visible.some(p=>p.ai)");
         await Snap("ai");
+        // Force overflow independently of how many groups the model finds in these 18 photos.
+        await Run("""
+            group='';
+            analysis={...analysis,groups:Array.from({length:9},(_,i)=>({
+              ids:[shots[2*i].id,shots[2*i+1].id],best:shots[2*i].id
+            }))};
+            render();
+            const list=document.querySelector('#aiList .aiGroups');
+            list.scrollTop=list.scrollHeight;
+            window.groupTop=list.scrollTop;
+            list.querySelector('[data-cmd="ai-7"]').click();
+            """);
+        await Wait("groupTop>0 && document.querySelector('#aiList .aiGroups').scrollTop===groupTop && group==='7' && current===shots[14] && visible.length===2");
+        await Run("action('scoreSort');document.querySelector('[data-cmd=ai-8]').click()");
+        await Wait("document.querySelector('#aiList .aiGroups').scrollTop===groupTop && document.querySelector('#aiList .aiGroups .active').dataset.cmd==='ai-8' && current===shots[16]");
+        await Run("action('allAI')");
+        await Wait("visible.length===18 && document.querySelector('#aiList .aiGroups').scrollTop===groupTop && !document.querySelector('#aiList .aiGroups .active')");
+        await Run("analysis={...analysis,groups:analysis.groups.slice(0,8)};render()");
+        await Wait("document.querySelector('#aiList .aiGroups').scrollTop===0 && all('#aiList .aiGroups .nav-row').length===8");
         await Run("action('option-ai');action('close')");
         await Wait("!opt.ai && !analysis && visible.length===18");
     }

@@ -621,14 +621,30 @@ function transfer(){
  const items=scope.scopes[+scope.value][1].map(p=>({id:p.id,cat:folders.get(p.cat)||'',stars:!move&&$('xmp').checked?p.stars??null:null}));
  cls('modalBg','open',false);exporting=true;status();send('export',{move,items});
 }
+// Keep the scroll container and its buttons alive while reviewing the same results.
+let renderedGroups;
 function aiSidebar(){
- if(!opt.ai)return set('aiList','<div class="hint">本地分析已关闭</div>');
- if(job)return set('aiList',`<div class="hint">${job.kind==='eyes'?'检查闭眼':'评分与分组'}　${job.count} / ${job.total}</div><progress value="${job.count}" max="${job.total}"></progress>`+btn('stopAI','停止'));
- const a=analysis,eyes=shots.filter(p=>p.eye),flagged=eyes.filter(p=>p.eye.suspects.length);
- set('aiList',btn('analyze',a?'重新评分与分组':'质量评分与分组')+
-  (a?btn('scoreSort','高分优先',sortScore)+`<div class="hint">相似组 ${a.groups.length} · 跳过 ${a.skipped} · ${esc(a.device)}</div>
-  <div class="aiGroups">${a.groups.map((g,i)=>row('ai-'+i,'相似组 '+(i+1),g.ids.length,group===String(i))).join('')}</div>`+
-  (group?btn('allAI','退出组'):'')+btn('clearScores','清除评分'):'')+
+ const a=analysis,list=$('aiGroups');
+ if(renderedGroups!==a?.groups){
+  renderedGroups=a?.groups;
+  list.innerHTML=(renderedGroups??[]).map((g,i)=>row('ai-'+i,'相似组 '+(i+1),g.ids.length,false)).join('');
+  list.scrollTop=0;
+ }
+ list.hidden=!opt.ai||!!job||!a;
+ if(!opt.ai||job){
+  set('aiActions','');
+  return set('aiTools',!opt.ai?'<div class="hint">本地分析已关闭</div>':
+   `<div class="hint">${job.kind==='eyes'?'检查闭眼':'评分与分组'}　${job.count} / ${job.total}</div><progress value="${job.count}" max="${job.total}"></progress>`+btn('stopAI','停止'));
+ }
+ const previous=list.querySelector('.active'),next=group===''?null:list.children[Number(group)];
+ if(previous!==next){
+  previous?.classList.remove('active');
+  next?.classList.add('active');
+ }
+ const eyes=shots.filter(p=>p.eye),flagged=eyes.filter(p=>p.eye.suspects.length);
+ set('aiTools',btn('analyze',a?'重新评分与分组':'质量评分与分组')+
+  (a?btn('scoreSort','高分优先',sortScore)+`<div class="hint">相似组 ${a.groups.length} · 跳过 ${a.skipped} · ${esc(a.device)}</div>`:''));
+ set('aiActions',(a?(group?btn('allAI','退出组'):'')+btn('clearScores','清除评分'):'')+
   '<div class="eyeTitle">闭眼检查 <small>独立运行，不影响评分</small></div>'+
   btn('eyes','检查所选 · '+selected.size)+btn('eyeAll','整个文件夹')+
   (eyes.length?`<div class="hint">已查 ${eyes.length} 张 · 无法判断 ${eyes.filter(p=>!p.eye.checkedFaces||p.eye.uncertain).length}</div>`+
