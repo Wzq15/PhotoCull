@@ -71,4 +71,15 @@ git push -u origin docs/rating-cases
 
 ## 自动检查
 
-向 `main` 推送、向它提交 PR 或手动启动 [GitHub Actions](https://github.com/Wzq15/PhotoCull/actions/workflows/checks.yml) 时，都会在 Windows 上运行项目检查。后续接入应用时，在 `scripts/build-windows.ps1` 和 `scripts/test-windows.ps1` 中分别提供构建、测试命令，并配置所需工具链。当前两项均跳过。工作流没有发布权限。
+向 `main` 推送、提交 PR 或手动启动 [GitHub Actions](https://github.com/Wzq15/PhotoCull/actions/workflows/checks.yml) 时，Windows 作业检查文档、打包应用、运行文件读写测试。成功后上传可解压的构建产物。工作流没有发布权限。
+
+在 Windows x64 上使用 PowerShell 7、.NET 10 SDK、Python 3.12 和 WebView2 Runtime。首次构建会下载 NuGet 依赖和校验过的 LibRaw 发行包。请在仓库根目录运行以下命令。
+
+```powershell
+python -m pip install PyYAML==6.0.3 numpy==2.4.6 tifffile==2026.5.15 Pillow==12.2.0
+python -X utf8 scripts/check_project.py
+./scripts/build-windows.ps1
+./scripts/test-windows.ps1 -WithUI
+```
+
+便携包位于 `artifacts`。测试在 `.build` 生成独立目录，使用合成照片和自己的浏览器配置。带 `-WithUI` 时还要在有桌面的会话中运行交互检查，截图和日志保存在该次测试目录。

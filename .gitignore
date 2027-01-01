@@ -1,0 +1,14 @@
+.build/
+**/bin/
+**/obj/
+artifacts/
+.vs/
+*.user
+*.pfx
+*.env
+*.raw
+*.cr3
+*.nef
+*.arw
+*.dng
+*.xmp
