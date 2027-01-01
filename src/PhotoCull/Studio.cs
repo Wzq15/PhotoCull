@@ -14,6 +14,7 @@ internal sealed partial class Studio : Window
     CancellationTokenSource scope=new();
     string root="";
     bool busy,full;
+    bool rawWarning;
     WindowState previous;
     const string Origin="https://photocull.invalid/";
     CoreWebView2 Core=>web.CoreWebView2;
@@ -85,6 +86,14 @@ internal sealed partial class Studio : Window
             if(data==null) throw new FileNotFoundException();
             e.Response=Core.Environment.CreateWebResourceResponse(data,200,"OK",
                 "Content-Type: "+mime+"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+        } catch(Exception ex) when(ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException) {
+            if(IsLoaded) {
+                e.Response=Core.Environment.CreateWebResourceResponse(null,503,"Decoder unavailable","");
+                if(!rawWarning) {
+                    rawWarning=true;
+                    Send(new {type="decoder"});
+                }
+            }
         } catch(Exception) {
             if(IsLoaded) e.Response=Core.Environment.CreateWebResourceResponse(null,404,"Unavailable","");
         } finally { def.Complete(); }

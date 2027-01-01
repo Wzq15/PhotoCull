@@ -4,7 +4,9 @@
 
 一场活动拍下来，卡里可能有上千张照片。回到电脑前，我想先看看在相机里打过星的那几张，再翻翻前后的连拍，有时前一张的表情反而更好。等挑完了，再把准备修的 RAW 拷到硬盘上。
 
-**Windows x64 预览版 0.1.0** 已经可以试用。登录 GitHub，打开[最近一次通过的主分支构建](https://github.com/Wzq15/PhotoCull/actions/workflows/checks.yml?query=branch%3Amain+is%3Asuccess)，从页面底部的 Artifacts 下载便携包。解压整个文件夹，运行 `PhotoCull.exe`。程序自带 .NET，电脑上需要有 Microsoft Edge WebView2 Runtime。首次试用建议用照片副本。
+**Windows x64 预览版 0.1.0** 已经可以试用。登录 GitHub，打开[最近一次通过的主分支构建](https://github.com/Wzq15/PhotoCull/actions/workflows/checks.yml?query=branch%3Amain+is%3Asuccess)，从页面底部的 Artifacts 下载便携包。解压整个文件夹，运行 `PhotoCull.exe`。首次试用建议用照片副本。
+
+程序自带 .NET。界面需要 Microsoft Edge WebView2 Runtime，RAW 解码需要 Microsoft Visual C++ v14 x64 运行库。如果只有 RAW 打不开，请先检查运行库和解压目录中的 `libraw.dll`。
 
 ## 第一版
 

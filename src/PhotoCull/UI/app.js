@@ -148,6 +148,7 @@ chrome.webview.addEventListener('message',({data:m})=>{
  case 'result':dialog('已导出 '+m.ok+' 组 · 跳过 '+m.errors.length+' 组',
    m.errors.length?'<div class="errors">'+m.errors.map(esc).join('<br>')+'</div>':'原格式已保留。');break;
  case 'notice':notify(m.text);
+ case 'decoder':dialog('无法加载 RAW 解码器','请确认已完整解压便携包，PhotoCull.exe 旁有 libraw.dll，并已安装 Microsoft Visual C++ v14 x64 运行库。普通图片仍可浏览。');break;
  }
 });
 function metadataUpdate(){

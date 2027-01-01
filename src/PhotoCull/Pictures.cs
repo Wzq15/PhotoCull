@@ -71,7 +71,7 @@ internal static class Pictures
             return File.ReadAllBytes(file.FullName);
         if(Catalog.IsRaw(file)) {
             try { bmp=Raw.Read(file.FullName,limit); }
-            catch when (s.Partner!=null) { bmp=Read(s.Partner.OpenRead(),limit); }
+            catch(InvalidDataException) when (s.Partner!=null) { bmp=Read(s.Partner.OpenRead(),limit); }
         } else bmp=Read(file.OpenRead(),limit);
         double scale=limit==0 ? 1 : (double)limit/Math.Max(bmp.PixelWidth,bmp.PixelHeight);
         if(scale<1) bmp=new TransformedBitmap(bmp,new ScaleTransform(scale,scale));
