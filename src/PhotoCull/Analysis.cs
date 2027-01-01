@@ -66,7 +66,11 @@ internal static class Analysis
     {
         token.ThrowIfCancellationRequested();
         using var options=new SessionOptions {IntraOpNumThreads=2,InterOpNumThreads=1};
-        using var model=new InferenceSession(Path.Combine(AppContext.BaseDirectory,"mobilenetv2-12.onnx"),options);
+        using var source=typeof(Analysis).Assembly.GetManifestResourceStream("PhotoCull.MobileNetV2")
+            ?? throw new InvalidDataException("缺少内置模型");
+        var bytes=new byte[checked((int)source.Length)];
+        source.ReadExactly(bytes);
+        using var model=new InferenceSession(bytes,options);
         var active=new List<(Feature Anchor,int Last,List<(string Id,double Detail)> Members)>();
         var groups=new List<SimilarGroup>();
         void Finish(List<(string Id,double Detail)> members) {

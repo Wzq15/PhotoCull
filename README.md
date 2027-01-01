@@ -4,9 +4,17 @@
 
 一场活动拍下来，卡里可能有上千张照片。回到电脑前，我想先看看在相机里打过星的那几张，再翻翻前后的连拍，有时前一张的表情反而更好。等挑完了，再把准备修的 RAW 拷到硬盘上。
 
-**Windows x64 预览版 0.2.0** 已经可以试用。登录 GitHub，打开[最近一次通过的主分支构建](https://github.com/Wzq15/PhotoCull/actions/workflows/checks.yml?query=branch%3Amain+is%3Asuccess)，从页面底部的 Artifacts 下载便携包。解压整个文件夹，运行 `PhotoCull.exe`。首次试用建议用照片副本。
+## 下载 Windows 版
 
-程序自带 .NET。界面需要 Microsoft Edge WebView2 Runtime，RAW 解码需要 Microsoft Visual C++ v14 x64 运行库。如果只有 RAW 打不开，请先检查运行库和解压目录中的 `libraw.dll`。
+**[下载安装包 · Windows x64](https://github.com/Wzq15/PhotoCull/releases/download/v0.2.1/PhotoCull-0.2.1-Windows-x64-Setup.msi)**　|　[便携版 ZIP](https://github.com/Wzq15/PhotoCull/releases/download/v0.2.1/PhotoCull-0.2.1-Windows-x64-Portable.zip)　|　[所有版本和更新说明](https://github.com/Wzq15/PhotoCull/releases)
+
+首次公开预发布版 0.2.1。建议先用照片副本试用。
+
+- **推荐安装版**　双击下载的 MSI。安装完成后在开始菜单搜索 `PhotoCull`。安装路径为当前用户的 `%LOCALAPPDATA%\Programs\PhotoCull`。以后关闭程序再运行新版安装包即可升级。可以从 Windows 的「设置 → 应用 → 已安装的应用」卸载。
+- **便携版**　解压 ZIP，打开 `PhotoCull` 文件夹，双击唯一的 `PhotoCull.exe`。升级时解压到新目录。两版共用本机选片记录，卸载时保留这些记录。
+- **运行环境**　自带 .NET、RAW 解码器和 AI 模型。界面依赖 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，原生组件需要 [Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。若系统缺少组件，请从微软安装。
+
+本版未进行代码签名。请从本仓库的 [Release 页面](https://github.com/Wzq15/PhotoCull/releases/tag/v0.2.1) 下载，可用 PowerShell 的 `Get-FileHash` 对照同页的 `SHA256SUMS.txt`。
 
 ## 从画廊开始
 

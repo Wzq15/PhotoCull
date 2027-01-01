@@ -32,7 +32,7 @@ internal sealed partial class Studio : Window
 
     public Studio()
     {
-        Title="PhotoCull";
+        Title="PhotoCull "+typeof(Studio).Assembly.GetName().Version?.ToString(3);
         Width=1360; Height=880; MinWidth=850; MinHeight=560;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         WindowState=WindowState.Maximized;
