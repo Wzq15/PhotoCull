@@ -1,0 +1,52 @@
+name: Build PhotoCull UI Shell (Windows)
+
+"on":
+  push:
+    branches:
+      - prototype/ui-shell-exe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ui-shell:
+    name: 打包 Windows x64 UI 空壳原型
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: 编译自包含单文件 PhotoCull-UI-Shell.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = ".build/ui-shell-out"
+          $pack = ".build/ui-shell-pack"
+          New-Item -ItemType Directory -Force $stage, $pack | Out-Null
+
+          dotnet publish prototype/ui-shell/PhotoCull.UiShell.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=None -p:DebugSymbols=false `
+            -o $stage
+
+          Copy-Item "$stage/PhotoCull-UI-Shell.exe" $pack
+          Copy-Item "prototype/ui-shell/README.md" $pack
+          $hash = (Get-FileHash "$pack/PhotoCull-UI-Shell.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  PhotoCull-UI-Shell.exe" | Set-Content "$pack/SHA256SUMS.txt" -Encoding ascii
+
+      - name: 上传 Windows 可执行文件压缩包 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCull-UI-Shell-0.3.0-Windows-x64
+          path: .build/ui-shell-pack
+          retention-days: 14
