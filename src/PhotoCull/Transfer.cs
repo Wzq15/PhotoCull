@@ -32,17 +32,30 @@ internal static class Transfer
         var doc=path==null ? new XDocument(new XElement(x+"xmpmeta",new XAttribute(XNamespace.Xmlns+"x",x),
             new XElement(rdf+"RDF",new XAttribute(XNamespace.Xmlns+"rdf",rdf),
             new XElement(rdf+"Description",new XAttribute(rdf+"about",""))))) : Catalog.LoadSidecar(path);
-        var desc=doc.Descendants(rdf+"RDF").Elements(rdf+"Description").FirstOrDefault()
-            ?? throw new InvalidDataException("XMP 结构不明");
+        var containers=doc.Descendants(rdf+"RDF").Take(2).ToArray();
+        if(containers.Length!=1 || (containers[0]!=doc.Root &&
+            (containers[0].Parent!=doc.Root || doc.Root?.Name!=x+"xmpmeta")))
+            throw new InvalidDataException("XMP 结构不明");
+        // A nested description or a different subject can describe another asset.
+        var descriptions=containers[0].Elements(rdf+"Description")
+            .Where(d=>string.IsNullOrEmpty((string?)d.Attribute(rdf+"about"))
+                && d.Attribute(rdf+"nodeID")==null && d.Attribute(rdf+"ID")==null).ToArray();
+        var desc=descriptions.FirstOrDefault() ?? throw new InvalidDataException("XMP 归属不明");
         var fields=Catalog.Ratings(doc).ToArray();
         if(fields.Length>1) throw new InvalidDataException("XMP 评分冲突");
         if(fields.Length==0) {
             if(desc.GetNamespaceOfPrefix("xmp")==null)
                 desc.SetAttributeValue(XNamespace.Xmlns+"xmp",Catalog.Xmp);
             desc.SetAttributeValue(XName.Get("Rating",Catalog.Xmp),stars);
-        } else if(fields[0] is XAttribute a && a.Parent?.Name==rdf+"Description") a.SetValue(stars);
-        else if(fields[0] is XElement e && !e.HasElements && e.Parent?.Name==rdf+"Description") e.SetValue(stars);
-        else throw new InvalidDataException("XMP 评分结构不明");
+        } else {
+            var field=fields[0];
+            if(!descriptions.Contains(field.Parent)) throw new InvalidDataException("XMP 评分归属不明");
+            if(field is XAttribute a && Catalog.Rating(a.Value)!=null) a.SetValue(stars);
+            else if(field is XElement e && !e.HasElements && Catalog.Rating(e.Value)!=null
+                && !e.Attributes().Any(attr=>!attr.IsNamespaceDeclaration))
+                e.SetValue(stars);
+            else throw new InvalidDataException("XMP 评分结构不明");
+        }
         return doc;
     }
 
