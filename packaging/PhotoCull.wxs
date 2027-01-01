@@ -1,6 +1,14 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="PhotoCull" Manufacturer="PhotoCull" Version="$(var.Version)"
            UpgradeCode="F1A365FA-C477-4B62-B4F7-43F1B64F8454" Scope="perUser" Compressed="yes">
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="100" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="100" />
+    </UI>
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousDir" Root="HKCU" Key="Software\PhotoCull\Installer" Name="InstallDir" Type="raw" />
+    </Property>
     <MajorUpgrade DowngradeErrorMessage="A newer version of PhotoCull is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
     <Icon Id="PhotoCull.ico" SourceFile="src\PhotoCull\PhotoCull.ico" />
@@ -16,6 +24,7 @@
                       Target="[#PhotoCullExe]" WorkingDirectory="INSTALLFOLDER" Icon="PhotoCull.ico" />
             <RegistryValue Root="HKCU" Key="Software\PhotoCull\Installer" Name="Version"
                            Type="string" Value="$(var.Version)" KeyPath="yes" />
+            <RegistryValue Root="HKCU" Key="Software\PhotoCull\Installer" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
             <RemoveFolder Id="RemoveApplication" On="uninstall" />
           </Component>
           <Directory Id="Licenses" Name="Licenses">
@@ -23,6 +32,10 @@
               <RegistryValue Root="HKCU" Key="Software\PhotoCull\Installer" Name="Notices"
                              Type="integer" Value="1" KeyPath="yes" />
               <File Source="$(var.Source)\Licenses\Apache-2.0.txt" />
+              <File Source="$(var.Source)\Licenses\YuNet.txt" />
+              <File Source="$(var.Source)\Licenses\OpenVINO.txt" />
+              <File Source="$(var.Source)\Licenses\DirectML.txt" />
+              <File Source="$(var.Source)\Licenses\DirectML-Notices.txt" />
               <File Source="$(var.Source)\Licenses\COPYRIGHT" />
               <File Source="$(var.Source)\Licenses\LICENSE.CDDL" />
               <File Source="$(var.Source)\Licenses\ONNXRuntime-LICENSE" />

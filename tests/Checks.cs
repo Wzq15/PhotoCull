@@ -48,6 +48,38 @@ internal static class Checks
         File.WriteAllText(side,File.ReadAllText(original.Sidecar!).Replace("Rating=\"3\"","Rating=\"0\""));
         Check(Catalog.ReadInfo(photo)["side"]=="0","explicit zero rating");
     }
+    static void UpdateChecks(string dir)
+    {
+        var bytes="test"u8.ToArray();
+        string digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        var data=JsonSerializer.SerializeToElement(new[]{new{
+            draft=false,prerelease=true,tag_name="v0.10.0",
+            assets=new[]{"Setup.msi","Portable.zip"}.Select(s=>new{
+                name="PhotoCull-0.10.0-Windows-x64-"+s,size=4,digest="sha256:"+digest})
+        }});
+        var current=new Version("0.3.0");
+        Check(Release.Find(data,current,false,false)==null&&Release.Find(data,new("0.12.0"),true,true)==null,"stable channel and version comparison");
+        var item=Release.Find(data,current,true,false)!;
+        Check(item.Name.EndsWith(".zip")&&Release.Find(data,current,true,true)!.Name.EndsWith(".msi"),"portable vs MSI");
+        item.Verify(new MemoryStream(bytes),Stream.Null,_=>{},default).GetAwaiter().GetResult();
+        foreach(var input in new byte[][]{[0,1,2,3],[1],[1,2,3,4,5]}){
+            bool caught=false;
+            try{item.Verify(new MemoryStream(input),Stream.Null,_=>{},default).GetAwaiter().GetResult();}
+            catch(InvalidDataException){caught=true;}
+            Check(caught,"reject corrupt download "+input.Length);
+        }
+        foreach(var name in new[]{"PhotoCull/../evil.exe","PhotoCull/Licenses/../../evil.exe","PhotoCull\\PhotoCull.exe"}){
+            using var zip=new MemoryStream();
+            using(var z=new System.IO.Compression.ZipArchive(zip,System.IO.Compression.ZipArchiveMode.Create,true))
+                z.CreateEntry(name);
+            zip.Position=0;
+            bool success=false;
+            try{success=File.Exists(Release.Extract(zip,Path.Combine(dir,"package")));}
+            catch(InvalidDataException){}
+            Check(success==name.EndsWith("PhotoCull.exe"),"portable path "+name);
+        }
+    }
+
     public static int Run(string[] args)
     {
         string dir=Path.GetFullPath(args[0]);
@@ -94,6 +126,29 @@ internal static class Checks
             Check(ai.skipped==0 && ai.groups.Any(g=>g.ids.Contains(shots[2].Id)&&g.ids.Contains(shots[3].Id)),"ONNX duplicate recognition");
             Check(!ai.groups.Any(g=>g.ids.Contains(shots[0].Id)&&g.ids.Contains(shots[2].Id)),"distinct frames");
             Check(!ai.groups.Any(g=>g.ids.Contains(shots[0].Id)&&g.ids.Contains(shots[1].Id)),"portrait and landscape separated");
+            Check(ai.scores.Count==4&&ai.scores.Values.All(v=>v.score is >=0 and <=100),"quality range");
+            Check(ai.groups.All(g=>g.ids.Max(id=>ai.scores[id].score)==ai.scores[g.best].score),"group best by score");
+            Check(EyeCheck.Closed(.11,.13)==true&&EyeCheck.Closed(.30,.32)==false&&EyeCheck.Closed(.12,.24)==null,"blink versus wink");
+            var noFace=EyeCheck.Run([shots[0]],_=>{},default).GetAwaiter().GetResult();
+            Check(noFace.results[shots[0].Id].checkedFaces==0,"no face not interpreted as eyes open");
+            var detailed=Analysis.Run([shots[2],shots[3]],_=>{},default,true).GetAwaiter().GetResult();
+            Check(detailed.groups.Length==1&&detailed.scores[shots[2].Id]==ai.scores[shots[2].Id],"DINO grouping independent from score");
+            UpdateChecks(dir);
+            if(Environment.GetEnvironmentVariable("PHOTOCULL_TEST_RELEASE") is {} package){
+                using var zip=File.OpenRead(package);
+                var launched=Release.Extract(zip,Path.Combine(dir,"real-package"));
+                Check(File.Exists(launched)&&File.Exists(Path.Combine(dir,"real-package","Licenses","YuNet.txt")),"real portable ZIP extraction");
+                Studio.CheckGitHub().GetAwaiter().GetResult();
+            }
+            if(Directory.Exists(Path.Combine(dir,"portrait"))){
+                var photos=Catalog.Scan(Path.Combine(dir,"portrait"),default).ToArray();
+                var faces=EyeCheck.Run(photos,_=>{},default).GetAwaiter().GetResult();
+                File.AppendAllText(log,JsonSerializer.Serialize(faces.results.Values)+"\n");
+                foreach(string dev in new[]{"npu","gpu"}){
+                    var result=Analysis.Run(photos,_=>{},default,false,dev).GetAwaiter().GetResult();
+                    Check(result.skipped==0,dev+" resolved to "+result.device+" "+JsonSerializer.Serialize(result.scores.Values));
+                }
+            }
             if(args.Length==1)return 0;
             var app=new Application();
             var window=new Studio();
@@ -110,6 +165,17 @@ internal static class Checks
 
 internal sealed partial class Studio
 {
+    internal static async Task CheckGitHub()
+    {
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var response=await GetRelease($"https://api.github.com/repos/{Release.Repo}/releases?per_page=50",stop.Token);
+        using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(stop.Token));
+        var asset=Release.Find(json.RootElement,new("0.1.0"),true,false)!;
+        Checks.Check(asset.Name.EndsWith("Portable.zip"),"GitHub release selected "+asset.Tag);
+        using var digest=await GetRelease($"https://github.com/{Release.Repo}/releases/download/{asset.Tag}/SHA256SUMS.txt",stop.Token);
+        Checks.Check((await digest.Content.ReadAsStringAsync(stop.Token)).Contains(asset.Digest,StringComparison.OrdinalIgnoreCase),"GitHub redirect and checksum agreement");
+    }
+
     public async Task Smoke(string root,string dir)
     {
         async Task Wait(string expression)
@@ -233,7 +299,22 @@ internal sealed partial class Studio
         await Run("action('color-1');action('rate5');action('analyze')");
         await Wait("analysis?.type==='analysis' && analysis.groups.length>0 && shots[0].color===1 && shots[0].stars===5");
         await Wait("analysis.groups.some(g=>g.ids.includes(shots[2].id)&&g.ids.includes(shots[3].id)) && current.cat==='old10'");
-        await Run("action('ai-0')");
+        await Wait("shots.every(p=>p.q && !p.eye) && !job");
+        await Run("window.beforeEye=JSON.stringify(analysis);action('eyes')");
+        await Wait("!job && shots.filter(p=>p.eye).length===1 && current.eye.checkedFaces===0");
+        await Wait("JSON.stringify(analysis)===window.beforeEye && current.cat==='old10' && current.stars===5");
+        await Run("action('eyeAll')");
+        await Wait("!job && shots.every(p=>p.eye && p.eye.suspects.length===0)");
+        await Run("shots[1].eye={checkedFaces:1,uncertain:0,suspects:[[.6,.4]]};action('eyeOnly')");
+        await Wait("visible.length===1 && current===shots[1]");
+        await Run("action('face-0')");
+        await Wait("mode==='loupe' && zoom===5 && cx===.6 && cy===.4");
+        await Run("action('gallery');action('clearEyes');action('scoreSort')");
+        await Wait("shots.every(p=>!p.eye)&&visible.every((p,i)=>!i||visible[i-1].q.score>=p.q.score)");
+        await Run("action('updates')");
+        await Wait("document.querySelector('.release')?.textContent.includes('选择下载目录')");
+        await Snap("update");
+        await Run("action('close');action('ai-0')");
         await Wait("visible.length>=2 && visible.some(p=>p.ai)");
         await Snap("ai");
         await Run("action('option-ai');action('close')");

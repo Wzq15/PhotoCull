@@ -6,4 +6,10 @@
 - Microsoft WebView2 SDK 用于承载本地界面。发行包包含 SDK 的许可和声明。WebView2 Runtime 由系统另行提供。
 - [.NET 10](https://github.com/dotnet/runtime) 与 [WPF](https://github.com/dotnet/wpf) 使用自包含部署。
 - [MobileNetV2 opset 12](https://github.com/onnx/models/tree/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/classification/mobilenet) 来自 ONNX Model Zoo，原始 FP32 权重，使用 Apache 2.0 许可，见 Apache-2.0.txt。
-- [ONNX Runtime 1.23.2](https://github.com/microsoft/onnxruntime) © Microsoft Corporation，使用 MIT 许可，见 ONNXRuntime-LICENSE 与 ONNXRuntime-ThirdPartyNotices.txt。
+- [ONNX Runtime DirectML 1.24.4](https://github.com/microsoft/onnxruntime) © Microsoft Corporation，使用 MIT 许可，见 ONNXRuntime-LICENSE 与 ONNXRuntime-ThirdPartyNotices.txt。
+- [Microsoft.AI.DirectML 1.15.4](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4) © Microsoft Corporation，见 DirectML.txt。
+- [OpenVINO.runtime.win 2025.4.0](https://www.nuget.org/packages/OpenVINO.runtime.win/2025.4.0) 用于 Intel NPU，见 OpenVINO.txt。
+- [DINOv2 Small](https://huggingface.co/Xenova/dinov2-small/tree/c2bb04a51fab207c420665f1946016107bffc701) 量化 ONNX 权重，原模型 © Meta Platforms, Inc.，Apache 2.0。
+- [OpenCV contrib BRISQUE](https://github.com/opencv/opencv_contrib/tree/4.12.0/modules/quality/samples) 使用 LIVE SVR 模型及特征范围，Apache 2.0。PhotoCull 在 C# 中计算双尺度特征，预览分数可能与 OpenCV 默认实现不同。
+- [YuNet 2023mar](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet) © Shiqi Yu，MIT，见 YuNet.txt。
+- [MediaPipe Face Landmarker](https://huggingface.co/t9749/mediapipe-face-landmarker-onnx/tree/5c3cc92b90fee044d05504404ed52983b3fd8eab) 的关键点 ONNX 权重，Apache 2.0，见 Apache-2.0.txt。

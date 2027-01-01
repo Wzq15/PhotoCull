@@ -12,3 +12,4 @@ artifacts/
 *.arw
 *.dng
 *.xmp
+.wix/

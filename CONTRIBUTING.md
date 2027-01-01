@@ -82,4 +82,4 @@ python -X utf8 scripts/check_project.py
 ./scripts/test-windows.ps1 -WithUI
 ```
 
-构建脚本自动下载经校验的 MobileNetV2 和固定版本的 WiX 工具。安装包、便携包与校验文件位于 `artifacts/v版本号`。测试在 `.build` 生成独立目录，使用合成照片和自己的浏览器配置。带 `-WithUI` 时还要在有桌面的会话中运行交互检查，截图和日志保存在该次测试目录。
+构建脚本自动下载经校验的模型文件和固定版本的 WiX 工具及 UI 扩展。安装包、便携包与校验文件位于 `artifacts/v版本号`。测试在 `.build` 生成独立目录，使用合成照片和自己的浏览器配置。带 `-WithUI` 时还要在有桌面的会话中运行交互检查，截图和日志保存在该次测试目录。

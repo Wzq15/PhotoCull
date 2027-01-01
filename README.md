@@ -6,15 +6,17 @@
 
 ## 下载 Windows 版
 
-**[下载安装包 · Windows x64](https://github.com/Wzq15/PhotoCull/releases/download/v0.2.1/PhotoCull-0.2.1-Windows-x64-Setup.msi)**　|　[便携版 ZIP](https://github.com/Wzq15/PhotoCull/releases/download/v0.2.1/PhotoCull-0.2.1-Windows-x64-Portable.zip)　|　[所有版本和更新说明](https://github.com/Wzq15/PhotoCull/releases)
+**[下载安装包 · Windows x64](https://github.com/Wzq15/PhotoCull/releases/download/v0.3.0/PhotoCull-0.3.0-Windows-x64-Setup.msi)**　|　[便携版 ZIP](https://github.com/Wzq15/PhotoCull/releases/download/v0.3.0/PhotoCull-0.3.0-Windows-x64-Portable.zip)　|　[所有版本和更新说明](https://github.com/Wzq15/PhotoCull/releases)
 
-首次公开预发布版 0.2.1。建议先用照片副本试用。
+Windows 预览版 0.3.0。建议先用照片副本试用。
 
-- **推荐安装版**　双击下载的 MSI。安装完成后在开始菜单搜索 `PhotoCull`。安装路径为当前用户的 `%LOCALAPPDATA%\Programs\PhotoCull`。以后关闭程序再运行新版安装包即可升级。可以从 Windows 的「设置 → 应用 → 已安装的应用」卸载。
+- **推荐安装版**　双击下载的 MSI。安装完成后在开始菜单搜索 `PhotoCull`。首次安装可以自己选目录。可以从 Windows 的「设置 → 应用 → 已安装的应用」卸载。
 - **便携版**　解压 ZIP，打开 `PhotoCull` 文件夹，双击唯一的 `PhotoCull.exe`。升级时解压到新目录。两版共用本机选片记录，卸载时保留这些记录。
 - **运行环境**　自带 .NET、RAW 解码器和 AI 模型。界面依赖 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，原生组件需要 [Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。若系统缺少组件，请从微软安装。
 
-本版未进行代码签名。请从本仓库的 [Release 页面](https://github.com/Wzq15/PhotoCull/releases/tag/v0.2.1) 下载，可用 PowerShell 的 `Get-FileHash` 对照同页的 `SHA256SUMS.txt`。
+**升级到 0.3.0**　旧版请手动下载一次。之后每次启动会按每天最多一次的频率检查本仓库的 GitHub Release。可在「设置 → 软件更新」关闭自动检查、关闭预览版、选择下载文件夹或手动检查。首次下载未设位置会弹出目录选择框。只有点击下载按钮后才会下载和校验。安装版退出后运行 MSI，便携版在下载目录另存并打开新版，原目录保留。
+
+本版未进行代码签名。请从本仓库的 [Release 页面](https://github.com/Wzq15/PhotoCull/releases/tag/v0.3.0) 下载，可用 PowerShell 的 `Get-FileHash` 对照同页的 `SHA256SUMS.txt`。
 
 ## 从画廊开始
 
@@ -22,7 +24,7 @@
 
 ## 分类与颜色
 
-在左侧新建 1 到 10 个分类。选中一张或多张照片，点分类旁的加号归类，点分类名称只查看这一类。也可以直接用底部的分类按钮。每张照片可以有一个分类、一个颜色标记和一个星级。底部色块用于打标，左侧色块用于筛选，色板可自定义。
+在左侧新建 1 到 10 个分类。选中一张或多张照片，点分类旁的加号归类，点分类名称只查看这一类。也可以直接用底部的分类按钮。创建或编辑分类时可以挑颜色。要沿用旧版色标，在「设置 → 浏览与选片」打开「独立颜色标记」。
 
 导出前确认范围。可以复制已分类照片、手动选中的照片或当前筛选结果，默认按分类建立子文件夹。勾选写入 XMP 后，本地改星会写进目标目录的旁车文件。已有同名文件时整组跳过。移动仅限同盘，会把原片移出源目录。
 
@@ -30,9 +32,11 @@
 
 ## 试试本地 AI
 
-打开文件夹后，在左侧「AI 相似分组」点「开始分析」。按文件名相邻的相似画面会分在一起。点组名复看，或选两张右键对比。「清晰候选」按缩略图的边缘强度选出，纹理复杂的背景和噪点也可能让它得高分。判断对焦时请放大确认。
+**质量评分与分组**　左侧点「质量评分与分组」，再点「高分优先」。每张能分析的预览会得到 0 到 100 分，右栏分列画质、边缘细节和曝光三项。相似组内标出最高分。分数反映预览的技术质量，噪点、浅景深或刻意的暗调都可能影响结果。最终对焦请放大确认。
 
-分析使用内置 MobileNetV2 和本机 CPU，照片不上传。可以随时停止，也可以在设置里关掉。AI 不会改分类、颜色、星级或原片。
+**闭眼检查**　拍合影时选中一张或多张，右键点「检查所选照片闭眼」，也可在左侧检查整个文件夹。点「疑似闭眼」筛选，右栏可跳转到对应人脸。小脸、侧脸和遮挡可能无法判断。这个检查只在手动点击时运行，既不参与打分，也不影响组内推荐。
+
+照片只在本机分析。分组默认用 CPU，可在设置里切换自动、GPU 或 Intel NPU。精细分组使用 DINOv2，若选择 NPU 则回退 CPU。分析结果保留到关闭分析或更换目录，人工分类、色标和星级独立保存。
 
 ## 试用范围
 
@@ -42,7 +46,7 @@
 
 ## 后续计划
 
-接下来用真实连拍检查分组，再考虑拍摄间隔、失焦和闭眼提示，以及可选的 GPU 和 NPU 加速。
+接下来用真实连拍和合影检查分组、质量排序与闭眼提示，比较不同硬件的速度。
 
 Windows 版稳定后，再考虑 Android 和原生鸿蒙版。
 

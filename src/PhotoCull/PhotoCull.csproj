@@ -7,7 +7,9 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
+    <Microsoft_AI_DirectML_SkipDebugLayerCopy>true</Microsoft_AI_DirectML_SkipDebugLayerCopy>
+    <Ovnative>$(NuGetPackageRoot)/openvino.runtime.win/2025.4.0/runtimes/win-x64/native</Ovnative>
     <ApplicationIcon>PhotoCull.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
@@ -19,11 +21,17 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <PackageDownload Include="OpenVINO.runtime.win" Version="[2025.4.0]" />
+    <Content Include="$(Ovnative)/openvino.dll;$(Ovnative)/openvino_c.dll;$(Ovnative)/openvino_onnx_frontend.dll;$(Ovnative)/openvino_ir_frontend.dll;$(Ovnative)/openvino_intel_npu_plugin.dll;$(Ovnative)/tbb12.dll;$(Ovnative)/tbbmalloc.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)/microsoft.ai.directml/1.15.4/LICENSE.txt" Link="Licenses/DirectML.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)/microsoft.ai.directml/1.15.4/ThirdPartyNotices.txt" Link="Licenses/DirectML-Notices.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)/openvino.runtime.win/2025.4.0/LICENSE.txt" Link="Licenses/OpenVINO.txt" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="MetadataExtractor" Version="2.9.3" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.23.2" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
     <EmbeddedResource Include="../../.build/mobilenetv2-12.onnx" LogicalName="PhotoCull.MobileNetV2" />
+    <EmbeddedResource Include="../../.build/dino.onnx;../../.build/yunet.onnx;../../.build/mesh.onnx;../../.build/model.yml;../../.build/range.yml" LogicalName="PhotoCull.%(Filename)%(Extension)" />
     <EmbeddedResource Include="UI/*" />
-    <Content Include="$(NuGetPackageRoot)/microsoft.ml.onnxruntime/1.23.2/LICENSE;$(NuGetPackageRoot)/microsoft.ml.onnxruntime/1.23.2/ThirdPartyNotices.txt" Link="Licenses/ONNXRuntime-%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)/microsoft.ml.onnxruntime.directml/1.24.4/LICENSE;$(NuGetPackageRoot)/microsoft.ml.onnxruntime.directml/1.24.4/ThirdPartyNotices.txt" Link="Licenses/ONNXRuntime-%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../licenses/*.txt" Link="Licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NuGetPackageRoot)/microsoft.web.webview2/1.0.2903.40/LICENSE.txt;$(NuGetPackageRoot)/microsoft.web.webview2/1.0.2903.40/NOTICE.txt" Link="Licenses/WebView2-%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../.build/raw/LibRaw-0.22.3/bin/libraw.dll" Link="libraw.dll" CopyToOutputDirectory="PreserveNewest" />

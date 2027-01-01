@@ -42,7 +42,7 @@ internal static class Pictures
                         return cached;
                     } catch(IOException) {} catch(UnauthorizedAccessException) {}
                 }
-                var bytes=Render(s,thumb ? 480 : kind=="view" ? 2048 : 0,token);
+                var bytes=Render(s,thumb ? 480 : kind=="view" ? 2048 : kind=="embedded" ? -1 : 0,token);
                 token.ThrowIfCancellationRequested();
                 if(thumb) {
                     try {
@@ -74,7 +74,8 @@ internal static class Pictures
     static byte[] Render(Shot s,int limit,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if(s.Primary.Extension.Equals(".webp",StringComparison.OrdinalIgnoreCase))
+        if(s.Primary.Extension.Equals(".webp",StringComparison.OrdinalIgnoreCase)||
+            (limit==0 && s.Primary.Extension.ToLowerInvariant() is ".jpg" or ".jpeg" or ".png"))
             return File.ReadAllBytes(s.Primary.FullName);
         if(s.Partner is not { } jpeg) return RenderFile(s.Primary,limit,token);
 
@@ -147,7 +148,7 @@ internal static class Pictures
             bmp=Read(input,limit);
         }
         token.ThrowIfCancellationRequested();
-        double scale=limit==0 ? 1 : (double)limit/Math.Max(bmp.PixelWidth,bmp.PixelHeight);
+        double scale=limit<=0 ? 1 : (double)limit/Math.Max(bmp.PixelWidth,bmp.PixelHeight);
         if(scale<1) bmp=new TransformedBitmap(bmp,new ScaleTransform(scale,scale));
         var encoder=new JpegBitmapEncoder { QualityLevel=limit==480 ? 82 : 96 };
         encoder.Frames.Add(BitmapFrame.Create(bmp,null,null,null));
@@ -213,7 +214,7 @@ internal static class Raw
         try {
             if(Check(libraw_open_wfile(c,file))!=0) throw new InvalidDataException();
             token.ThrowIfCancellationRequested();
-            if(limit>0 && Check(libraw_unpack_thumb(c))==0) {
+            if(limit!=0 && Check(libraw_unpack_thumb(c))==0) {
                 try {
                     token.ThrowIfCancellationRequested();
                     var preview=Decode(libraw_dcraw_make_mem_thumb(c,out int error),limit,error);
@@ -221,6 +222,7 @@ internal static class Raw
                 } catch(Exception e) when(Pictures.ImageFailure(e)) {}
             }
             token.ThrowIfCancellationRequested();
+            if(limit<0)throw new InvalidDataException("无内嵌预览");
             if(Check(libraw_unpack(c))!=0) throw new InvalidDataException();
             token.ThrowIfCancellationRequested();
             if(Check(libraw_dcraw_process(c))!=0) throw new InvalidDataException();

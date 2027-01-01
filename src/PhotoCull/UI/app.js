@@ -11,6 +11,12 @@ const photo=(p,kind='thumb')=>`<img draggable="false" alt="暂时无法预览" s
 const active=id=>$(id).classList.contains('open');
 const initialColors=['#eb6868','#e9ab42','#4abe91','#5e9fff','#b68ae9'];
 let colors=JSON.parse(localStorage.getItem('palette')||'null')||initialColors.slice();
+let eyeOnly=false,sortScore=false,job=null,update={},eyeSkipped=0,catColors=[];
+const autoColors=[...initialColors,'#50bfca','#e386a8','#abc157','#aa917d','#919beb'];
+const painted=p=>catColors[cats.indexOf(p.cat)]||colors[p.color];
+const dot=color=>`<i class="dot" style="background:${/^#[\da-f]{6}$/i.test(color)?color:'transparent'}"></i>`;
+const catBtn=(p,i)=>`<button class="btn ${p.cat===cats[i]?'active':''}" data-cmd="cat-${i}">${dot(catColors[i])} ${esc(cats[i])}</button>`;
+const eyeText=e=>!e?'':e.suspects.length?'疑似闭眼 '+e.suspects.length+' 人':!e.checkedFaces?'无法判断':e.uncertain?'部分无法判断':'未见明显闭眼';
 let tint=null,analysis=null,group='',legacy=[],archive=[],editIndex=-1;
 const sources={primary:'主文件 EXIF',primaryXmp:'主文件 XMP',partner:'JPEG EXIF',partnerXmp:'JPEG XMP',side:'同名 XMP',stars:'本地改星'};
 const fields={camera:'机身',lens:'镜头',date:'拍摄时间',focal:'焦距',equiv:'等效焦距',shutter:'快门',aperture:'光圈',iso:'ISO',ev:'曝光补偿',program:'曝光程序',meter:'测光模式',flash:'闪光灯',space:'色彩空间'};
@@ -18,20 +24,20 @@ const bindings={
  gallery:['画廊','G'],loupe:['大图','Enter'],compare:['对比','C'],
  prev:['上一张','ArrowLeft'],next:['下一张','ArrowRight'],promote:['提升候选','ArrowUp'],
  clear:['取消分类','D'],
- ...Object.fromEntries(Array.from({length:6},(_,i)=>['rate'+i,[i?i+' 星':'清除评分',String(i)]])),
+ ...Object.fromEntries(Array.from({length:6},(_,i)=>['rate'+i,[i?i+' 星':'清除评分','']])),
  undo:['撤销','Ctrl+Z'],film:['胶片条','B'],rail:['分类栏','K'],hud:['参数浮层','I'],
  full:['全屏','F'],panels:['侧栏','Tab'],chrome:['隐藏面板','Shift+Tab'],light:['关灯','L'],
  filter:['属性筛选','\\'],theme:['切换主题','T'],settings:['设置','Ctrl+,'],open:['打开目录','Ctrl+O'],
  actual:['原始尺寸 / 适应','Space']
 };
-const defaults={theme:'dark',width:225,advance:false,film:true,hud:true,ai:true,xmp:false,preload:true,memory:96,keys:{}};
+const defaults={theme:'dark',width:225,advance:false,film:true,hud:true,ai:true,xmp:false,preload:true,memory:96,keys:{},device:'cpu',deep:false,scheme:'num',auto:true,preview:true,center:false,turn:false,embedded:false,cameraFirst:false,sync:true,marks:false};
 const read=k=>JSON.parse(localStorage.getItem(k)||'null');
 let opt={...defaults,...read('options')};
 let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',current,anchor,pin;
 let origin='all',minStars=0,tag='',attr=false,full=false,loading=false,indexed=false,done=0,restore='',exporting=false;
 let zoom=1,cx=.5,cy=.5,toastTimer,refreshTimer,record='',section=0,viewSeq=0;
 function notify(text){
- $('toast').textContent=text; cls('toast','show',true);
+ $('toast').onclick=null;$('toast').textContent=text; cls('toast','show',true);
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>cls('toast','show',false),3000);
 }
 function write(key,value){
@@ -40,7 +46,7 @@ function write(key,value){
 }
 function save(){
  write('options',opt);
- if(folderKey)write('v2:'+folderKey,{cats,archive,current:restore||current?.id});
+ if(folderKey)write('v2:'+folderKey,{cats,catColors,archive,current:restore||current?.id});
 }
 function classified(p){return !!p.cat}
 function colorDot(i){
@@ -54,7 +60,8 @@ function rating(p,from=origin){
  const i=p.info;
  if(from==='local')return p.stars;
  if(from==='side')return i.side;
- return (from==='all'?p.stars??i.side:null)??i.primaryXmp??i.primary??i.partnerXmp??i.partner;
+ const camera=i.primaryXmp??i.primary??i.partnerXmp??i.partner;
+ return from==='all'?p.stars??(opt.cameraFirst?camera??i.side:i.side??camera):camera;
 }
 function conflict(p){
  return new Set(['primary','primaryXmp','partner','partnerXmp','side'].map(k=>p.info[k]).filter(v=>v!=null)).size>1;
@@ -107,9 +114,10 @@ function view(next){
 }
 function filterShots(){
  const old=visible.indexOf(current);
- visible=shots.filter(p=>(!tag||p.cat===tag)&&(tint===null||p.color===tint)
+ visible=shots.filter(p=>(!eyeOnly||p.eye?.suspects.length)&&(!tag||p.cat===tag)&&(tint===null||p.color===tint)
   &&(!group||analysis?.groups[group]?.ids.includes(p.id))
   &&(!minStars&&origin==='all'||Number(rating(p))>=minStars));
+ if(sortScore)visible.sort((a,b)=>(b.q?.score??-1)-(a.q?.score??-1));
  selected=new Set([...selected].filter(p=>visible.includes(p)));
  if(!visible.includes(current)){
   current=visible[clamp(old,0,visible.length-1)];
@@ -124,6 +132,8 @@ chrome.webview.addEventListener('message',({data:m})=>{
   cancelUpgrades();clearTimeout(refreshTimer);refreshTimer=null;folderKey='f'+m.key;
   const old=read('v2:'+folderKey)||read(folderKey)||{};
   restore=old.current||'';cats=(old.cats||[]).slice(0,10);
+  catColors=autoColors.map((c,i)=>old.catColors?.[i]||c);
+  job=null;eyeOnly=false;sortScore=false;eyeSkipped=0;
   archive=old.archive||old.cats?.slice(10)||[];
   legacy=[];analysis=null;group='';tint=null;
   shots=[];byId.clear();visible=[];selected.clear();undo=[];origin='all';tag='';minStars=0;
@@ -157,19 +167,31 @@ chrome.webview.addEventListener('message',({data:m})=>{
  case 'result':dialog('已导出 '+m.ok+' 组 · 跳过 '+m.errors.length+' 组',
    m.errors.length?'<div class="errors">'+m.errors.map(esc).join('<br>')+'</div>':'原格式已保留。');break;
  case 'analysis':
-  if(opt.ai){
-   analysis=m;group='';
-   for(const g of m.groups){
-    const p=byId.get(g.best);
-    if(p)p.ai='组内清晰候选';
-   }
-   render();
+  if(opt.ai&&job?.kind==='analyze'){
+   job=null;analysis=m;group='';
+   for(const p of shots){delete p.ai;p.q=m.scores[p.id]}
+   for(const g of m.groups)byId.get(g.best).ai='组内最高分';
+   render(true);
+  }break;
+ case 'eyes':
+  if(opt.ai&&job?.kind==='eyes'){
+   for(const id of job.ids)delete byId.get(id).eye;
+   for(const [id,result] of Object.entries(m.results))byId.get(id).eye=result;
+   job=null;eyeSkipped=m.skipped;render(true);
+   notify('闭眼检查完成 · 本次疑似 '+Object.values(m.results).filter(e=>e.suspects.length).length+' 张，跳过 '+m.skipped+' 张');
   }break;
  case 'analyzing':
-  if(opt.ai){analysis=m;aiSidebar()}break;
- case 'analysisError':
-  analysis=null;group='';render();notify(m.text);break;
- case 'notice':notify(m.text);
+  if(job){job.count=m.count;aiSidebar()}break;
+ case 'analysisError':job=null;render();notify(m.text);break;
+ case 'update':
+  update=m;
+  if(active('settingsBg')&&(sections[section][0]==='软件更新'||$('setSearch').value))settings();
+  if(m.alert){
+   notify('发现 '+m.tag+'，点击查看更新');
+   $('toast').onclick=()=>action('updates');
+  }
+  break;
+ case 'notice':notify(m.text);break;
  case 'decoder':dialog('无法加载 RAW 解码器','请检查 Microsoft Visual C++ v14 x64 运行库。解码器已内置，如问题持续，请重新安装或从官方发布页获取完整便携包。普通图片仍可浏览。');break;
  }
 });
@@ -190,10 +212,11 @@ function sidebar(){
  $('btnAddCat').disabled=!indexed||cats.length>=10;
  set('catList',cats.map((name,i)=>`<div class="catrow">
   <button class="nav-row ${tag===name?'active':''}" data-cmd="tag-${i}" title="筛选 · ${esc(name)}">
-  <span class="truncate">${esc(name)}</span><span class="num">${cc.get(name)||0}</span></button>
+  ${dot(catColors[i])}<span class="truncate">${esc(name)}</span><span class="num">${cc.get(name)||0}</span></button>
   <button class="btn" data-cmd="cat-${i}" title="将选中照片归入此类，再点取消">${current?.cat===name?'✓':'＋'}</button>
   <button class="btn" data-cmd="edit-${i}" title="编辑分类">···</button></div>`).join('')||
   '<div class="hint">可创建 1 到 10 个分类</div>');
+ $('colorList').parentElement.hidden=!opt.marks;
  set('colorList',colors.map((color,i)=>`<button class="swatch ${tint===i?'chosen':''}" style="--ink:${color}" data-cmd="tint-${i}" title="筛选颜色 ${i+1}"></button>`).join('')+btn('resetFilters','重置'));
  aiSidebar();
  set('groupList',[['all','全部来源'],['camera','机内已标星'],['side','XMP 旁车'],['local','本地改星']].map(([k,n])=>
@@ -210,15 +233,17 @@ function toolbar(){
  cls('attrBar','hidden',!attr);
  set('attrBar','评分　'+[0,1,2,3,4,5].map(i=>btn('min-'+i,i?i+' ★ 以上':'不限',minStars===i)).join('')+btn('resetFilters','清除筛选'));
  cls('cullBar','hidden',!current);
- set('cullBar',current?`<div class="tools">${colorButtons()}</div>
+ set('cullBar',current?`${opt.marks&&mode==='gallery'?'<div class="tools">'+colorButtons()+'</div>':''}
   <div class="tools">${[1,2,3,4,5].map(i=>`<button class="star-btn ${i<=Number(rating(current,'all'))?'on':''}" data-cmd="rate${i}">★</button>`).join('')}${btn('rate0','清星')}</div>
-  <button class="btn categoryBtn" data-cmd="rail">${esc(current.cat||'分类')}　⌃</button>`:'');
+  <button class="btn categoryBtn" data-cmd="rail">${dot(painted(current))} ${esc(current.cat||'分类')}　⌃</button>
+  ${mode==='gallery'?'':`<div class="zoomtools">${btn('minus','−')}<input type="range" id="zoom" min="100" max="800" value="${zoom*100}">
+  ${btn('plus','＋')}<span id="percent"></span>${btn('fit','适应')}${btn('actual','1:1')}</div>`}`:'');
  set('statusLeft',mode==='gallery'?`列宽 <input type="range" min="130" max="420" id="density" value="${opt.width}"> ${btn('filter','筛选',attr||!!minStars)}`:
   btn('gallery','返回画廊')+btn('film','胶片条',opt.film)+btn('hud','信息',opt.hud));
 }
 function render(reveal=false){
  document.documentElement.dataset.theme=opt.theme;
- filterShots();sidebar();toolbar();status();inspect();
+ filterShots();$('previewSec').hidden=mode!=='gallery';sidebar();toolbar();status();inspect();
  if(!current){
   set('stageMain',`<div class="welcome"><span class="brand-icon"></span><h2>${loading?'正在读取照片…':shots.length?'没有符合条件的照片':folderKey?'这里没有可识别的照片':'从一组照片开始'}</h2>
    <p>${shots.length?'试试清除当前筛选条件':'从存储卡或硬盘直接浏览，标记不会改动原片。'}</p>
@@ -272,7 +297,7 @@ function paint(){
   el.className='g-cell '+(selected.has(p)?'selected ':'');
   el.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
   const stars=Math.max(0,Number(rating(p,'all'))||0);
-  const meta=`${colorDot(p.color)}<span class="truncate">${esc(p.name)}${p.pair?' + JPEG':''}</span><b>${'★'.repeat(stars)}</b><span class="truncate">${esc(p.cat)}</span>${p.ai?'<em class="aiPick">清晰候选</em>':''}`;
+  const meta=`${dot(painted(p))}<span class="truncate">${esc(p.name)}${p.pair?' + JPEG':''}</span><b>${'★'.repeat(stars)}</b><span class="truncate">${esc(p.cat)}</span>${p.eye?.suspects.length?'<em class="blink">疑闭眼</em>':''}${p.q?`<em class="aiPick">${p.ai?'优 ':''}${p.q.score}分</em>`:''}`;
   if(el.lastChild.innerHTML!==meta)el.lastChild.innerHTML=meta;
  }
  old.forEach(el=>el.remove());
@@ -283,7 +308,22 @@ function filmstrip(reveal){
  if(!show){box.replaceChildren();return}
  const index=visible.indexOf(current);
  if(box.children.length!==visible.length||visible.some((p,i)=>box.children[i].dataset.id!==p.id))
-  set('filmstrip',visible.map(p=>`<div class="f-item" data-id="${p.id}" title="${esc(p.name)}"><img loading="lazy" draggable="false" src="${img(p)}"></div>`).join(''));
+  set('filmstrip',visible.map(p=>`<div class="f-item" data-id="${p.id}" title="${esc(p.name)}"><img loading="lazy" draggable="false" src="${img(p)}"><small></small></div>`).join(''));
+ for(const p of new Set([current,pin,...(box.lastPainted||[])])){
+  if(!p)continue;
+  const el=box.children[visible.indexOf(p)];if(!el)continue;
+  el.classList.toggle('pinned',mode==='compare'&&p===pin);
+ }
+ box.lastPainted=[current,pin];
+ for(let i=0;i<visible.length;i++){
+  const p=visible[i],el=box.children[i],value=Number(rating(p,'all'))||0;
+  const color=painted(p),flag=!!p.eye?.suspects.length;
+  if(el.color===color&&el.stars===value&&el.flag===flag)continue;
+  el.color=color;el.stars=value;el.flag=flag;
+  const small=el.querySelector('small');
+  small.style.display=!color&&!value&&!flag?'none':'flex';
+  small.innerHTML=(color?dot(color):'')+(value?'★ '+value:'')+(flag?' !':'');
+ }
  box.querySelectorAll('.active').forEach(el=>el.classList.remove('active'));
  box.children[index].classList.add('active');
  if(reveal)box.children[index].scrollIntoView({inline:'center',block:'nearest'});
@@ -316,7 +356,9 @@ function inspect(){
  }
  set('previewFoot',esc(p.name)+'　'+p.format+(p.pair?' + JPEG':''));
  set('exifBar',[i.aperture,i.shutter,i.iso?'ISO '+i.iso:'',i.focal].filter(Boolean).map(v=>'<span>'+esc(v)+'</span>').join(''));
- set('fileInfo',(p.ai?kv('AI 提示',p.ai):'')+(p.cat?kv('分类',p.cat):'')+kv('文件',p.name)+(p.pair?kv('配对',p.pair):'')+kv('合计',(p.bytes/1048576).toFixed(2)+' MB')+kv('像素',dimensions(p))
+ set('fileInfo',(p.q?kv('质量评分',p.q.score+' / 100')+kv('画质 · 细节 · 曝光',[p.q.natural,p.q.detail,p.q.exposure].join(' · ')):'')+
+   (p.eye?kv('闭眼检查',eyeText(p.eye))+kv('可判断 · 不确定',p.eye.checkedFaces+' · '+p.eye.uncertain)+p.eye.suspects.map((_,i)=>btn('face-'+i,'查看人脸 '+(i+1))).join(''):'')+
+   (p.color!=null?kv('独立色标',colors[p.color]):'')+(p.ai?kv('AI 提示',p.ai):'')+(p.cat?kv('分类',p.cat):'')+kv('文件',p.name)+(p.pair?kv('配对',p.pair):'')+kv('合计',(p.bytes/1048576).toFixed(2)+' MB')+kv('像素',dimensions(p))
    +Object.entries(fields).filter(([k])=>i[k]).map(([k,n])=>kv(n,i[k])).join(''));
  set('starInfo',Object.entries(sources).filter(([k])=>p.pair||!k.startsWith('partner')).map(([k,n])=>kv(n,k==='stars'?p.stars:i[k])).join(''));
  set('conflictNote',[conflict(p)?'文件评分不同，已分别保留':'',i.error,i.primaryError,i.partnerError,p.ambiguous?'同名文件，未自动归并':''].filter(Boolean).map(esc).join('<br>'));
@@ -335,7 +377,7 @@ function hud(){
  if(!$('hud'))return;
  const p=current,i=p.info;
  set('hud',!opt.hud?'':`<strong>${esc(p.name)}</strong>　${visible.indexOf(p)+1} / ${visible.length}<br>
-  ${(p.bytes/1048576).toFixed(1)} MB　${esc(dimensions(p))}　${Math.round(zoom*100)}%<br>
+  ${p.bytes<1048576?Math.ceil(p.bytes/1024)+' KB':(p.bytes/1048576).toFixed(1)+' MB'}${p.q?'　'+p.q.score+' 分':''}${p.eye?'　'+eyeText(p.eye):''}　${esc(dimensions(p))}　${Math.round(zoom*100)}%<br>
   ${Object.keys(fields).filter(k=>i[k]).map(k=>esc(fields[k]+' '+i[k])).join('<br>')}
   <div class="hud-hist">${p.hist||''}</div>`);
 }
@@ -343,7 +385,7 @@ function categoryPopup(){
  if(!current)return;
  const button=document.querySelector('.categoryBtn');
  const box=button.getBoundingClientRect();
- showMenu(cats.map((name,i)=>btn('cat-'+i,(current.cat===name?'✓　':'')+name,current.cat===name)).join('')+
+ showMenu(cats.map((_,i)=>catBtn(current,i)).join('')+
   btn('clear','取消分类')+(cats.length<10?btn('addCat','＋ 新建分类'):''),box.right,box.top,true);
 }
 function showMenu(html,x,y,above=false){
@@ -411,12 +453,16 @@ function upgrade(el,actual=false,retry=false){
   if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||!el.detailRequested)return;
   const high=new Image();
   high.draggable=false;
-  high.src=img(byId.get(id),'full');
+  const embedded=opt.embedded&&byId.get(id).raw&&!actual;
+  high.src=img(byId.get(id),embedded?'embedded':'full');
   try{
-   await high.decode();
+   try{await high.decode()}catch{
+    if(!byId.get(id).raw||embedded)throw Error();
+    high.src=img(byId.get(id),'embedded');await high.decode();
+   }
    if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||!el.detailRequested)return;
    if(!high.naturalWidth||!high.naturalHeight||nearlyBlank(high)&&!nearlyBlank(preview))throw Error();
-   el.replaceChild(high,preview);el.dataset.detail='full';
+   el.replaceChild(high,preview);el.dataset.detail=high.src.endsWith('embedded')?'preview':'full';
    syncPreviewBadge(el);
   }catch{
    if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||!el.detailRequested)return;
@@ -440,8 +486,7 @@ function viewer(){
   ${compare?'':'<div class="loupe-hud" id="hud"></div>'}
   <button class="nav-btn prev" data-cmd="prev">‹</button><button class="nav-btn next" data-cmd="next">›</button>
   <div class="minimap" id="map">${photo(current)}<div id="box"></div></div>
-  <div class="zoomtools">${compare?btn('promote','提升候选'):''}${btn('minus','−')}<input type="range" id="zoom" min="100" max="500" value="${zoom*100}">
-  ${btn('plus','＋')}<span id="percent"></span>${btn('fit','适应')}${btn('actual','1:1')}</div>`);
+  ${compare?`<div class="compareTools">${btn('prev','‹')}${btn('swap','交换')}${btn('promote','提升候选')}${btn('toggleSync','同步缩放',opt.sync)}${btn('next','›')}${btn('loupe','退出对比')}</div>`:''}`);
  hud();
  all('.pane img').forEach(pic=>{
   const el=pic.parentElement;
@@ -462,7 +507,8 @@ function transform(){
   const pic=el.firstChild;
   if(!pic.naturalWidth)continue;
   const w=el.clientWidth,h=el.clientHeight;
-  const scale=Math.min(w/pic.naturalWidth,h/pic.naturalHeight)*zoom;
+  const locked=mode==='compare'&&!opt.sync&&el.dataset.id===pin.id;
+  const scale=Math.min(w/pic.naturalWidth,h/pic.naturalHeight)*(locked?1:zoom);
   const W=pic.naturalWidth*scale,H=pic.naturalHeight*scale;
   const x=W<=w?(w-W)/2:clamp(w/2-cx*W,w-W,0),y=H<=h?(h-H)/2:clamp(h/2-cy*H,h-H,0);
   pic.style.cssText=`width:${W}px;height:${H}px;left:${x}px;top:${y}px`;
@@ -475,7 +521,7 @@ function transform(){
  hud();
 }
 function magnify(n,e){
- const vp=e?.target.closest('.pane'),z=clamp(n,1,5);
+ const vp=!opt.center&&e?.target.closest('.pane'),z=clamp(n,1,8);
  if(vp){
   const r=vp.firstChild.getBoundingClientRect(),b=vp.getBoundingClientRect();
   if(r.width&&r.height){
@@ -493,7 +539,9 @@ function magnify(n,e){
 }
 $('stageMain').onwheel=e=>{
  if(!e.target.closest('.pane'))return;
- e.preventDefault();magnify(zoom*Math.exp(-e.deltaY*.0015),e);
+ e.preventDefault();
+ if(opt.turn&&!e.ctrlKey)return navigate(e.deltaY>0?1:-1);
+ magnify(zoom*Math.exp(-e.deltaY*.0015),e);
 };
 $('stageMain').onpointerdown=e=>{
  const el=e.target.closest('.pane,#map');
@@ -520,7 +568,7 @@ function editCategory(i=-1){
  if(i===-1&&cats.length>=10)return notify('最多设置 10 个分类');
  editIndex=i;
  dialog(i===-1?'新建分类':'编辑分类',`<input class="nameInput" maxlength="120" id="nameInput"
-  placeholder="输入分类名称" value="${esc(cats[i])}"><p>第 ${i<0?cats.length+1:i+1} 类 / 共可设 10 类</p>
+  placeholder="输入分类名称" value="${esc(cats[i])}"><p><input type="color" id="catColor" aria-label="分类颜色" value="${catColors[i<0?cats.length:i]}">　第 ${i<0?cats.length+1:i+1} 类 / 共可设 10 类</p>
   ${i>=0?btn('askRemove','移除此分类'):''}`,'saveCat','保存');
  $('nameInput').focus();$('nameInput').select();
 }
@@ -528,6 +576,8 @@ function commitCategory(remove=false){
  const name=remove?'':$('nameInput').value.trim();
  if(!remove&&(!name||cats.some((c,i)=>i!==editIndex&&c.toUpperCase()===name.toUpperCase())))
   return notify('请输入不重复的分类名称');
+ if(remove){catColors.splice(editIndex,1);catColors.push(autoColors[9])}
+ else catColors[editIndex<0?cats.length:editIndex]=$('catColor').value;
  if(editIndex<0)cats.push(name);
  else{
   const old=cats[editIndex];
@@ -572,24 +622,45 @@ function transfer(){
  cls('modalBg','open',false);exporting=true;status();send('export',{move,items});
 }
 function aiSidebar(){
- const a=analysis;
- if(!opt.ai)return set('aiList','<div class="hint">本地分析已在设置中关闭</div>');
- if(!a)return set('aiList',btn('analyze','开始分析')+'<div class="hint">在本机寻找相似照片</div>');
- if(a.type==='analyzing')return set('aiList',`<div class="hint">正在分析　${a.count} / ${a.total}</div><progress value="${a.count}" max="${a.total}"></progress>`+btn('stopAI','停止'));
- set('aiList',`<div class="hint">相似组 ${a.groups.length}　跳过 ${a.skipped}</div>
+ if(!opt.ai)return set('aiList','<div class="hint">本地分析已关闭</div>');
+ if(job)return set('aiList',`<div class="hint">${job.kind==='eyes'?'检查闭眼':'评分与分组'}　${job.count} / ${job.total}</div><progress value="${job.count}" max="${job.total}"></progress>`+btn('stopAI','停止'));
+ const a=analysis,eyes=shots.filter(p=>p.eye),flagged=eyes.filter(p=>p.eye.suspects.length);
+ set('aiList',btn('analyze',a?'重新评分与分组':'质量评分与分组')+
+  (a?btn('scoreSort','高分优先',sortScore)+`<div class="hint">相似组 ${a.groups.length} · 跳过 ${a.skipped} · ${esc(a.device)}</div>
   <div class="aiGroups">${a.groups.map((g,i)=>row('ai-'+i,'相似组 '+(i+1),g.ids.length,group===String(i))).join('')}</div>`+
-  (group?btn('allAI','退出组'):'')+btn('analyze','重新分析')+btn('stopAI','清除'));
+  (group?btn('allAI','退出组'):'')+btn('clearScores','清除评分'):'')+
+  '<div class="eyeTitle">闭眼检查 <small>独立运行，不影响评分</small></div>'+
+  btn('eyes','检查所选 · '+selected.size)+btn('eyeAll','整个文件夹')+
+  (eyes.length?`<div class="hint">已查 ${eyes.length} 张 · 无法判断 ${eyes.filter(p=>!p.eye.checkedFaces||p.eye.uncertain).length}</div>`+
+    btn('eyeOnly','疑似闭眼 · '+flagged.length,eyeOnly)+btn('clearEyes','清除检查'):''));
 }
-function clearAI(){
- send('stopAI');analysis=null;group='';
- shots.forEach(p=>delete p.ai);
+function stopJob(){send('stopAI');job=null}
+function clearScores(){
+ analysis=null;group='';sortScore=false;
+ shots.forEach(p=>{delete p.ai;delete p.q});
+}
+function clearEyes(){eyeOnly=false;shots.forEach(p=>delete p.eye)}
+function clearAI(){stopJob();clearScores();clearEyes()}
+function checkUpdates(action){send('update',{action,preview:opt.preview})}
+function updatePanel(){
+ const more=update.working?btn('update-cancel','取消'):btn('update-check','立即检查')+
+  (update.tag?btn('update-install',update.installed?'下载并安装':'下载并打开新版',true):'');
+ return `<div class="release"><b>PhotoCull ${esc(update.version)} · ${update.installed?'安装版':'便携版'}</b>
+ <p>从 GitHub Release 获取更新，校验通过后再启动。${update.installed?'沿用安装位置，升级时退出应用。':'新版另存到下载目录并启动，保留旧版。'}</p>
+ <p>${esc(update.location||'首次下载时选择保存位置')} ${update.working?'':btn('update-folder','选择下载目录')}</p>
+ <p>${esc(update.message)}</p>${more}</div>`;
+}
+const schemes={num:'1–0',alt:'Alt + 数字',ctrl:'Ctrl + 数字',fn:'F1–F10'};
+function catKeys(scheme=opt.scheme){
+ return Array.from({length:10},(_,i)=>scheme==='fn'?'F'+(i+1):(scheme==='ctrl'?'Ctrl+':scheme==='alt'?'Alt+':'')+(i+1)%10);
 }
 const sections=[
  ['通用与外观',[['theme','日间模式'],['hud','大图参数与 RGB 直方图']]],
- ['浏览与选片',[['advance','标记后自动前进'],['film','显示胶片条']]],
- ['本地辅助分析',[['ai','启用本地 AI 分组'],['later','手动启动，使用 CPU 分析预览图。组内候选按边缘清晰度提示，不更改分类、颜色或星级。']]],
+ ['浏览与选片',[['advance','标记后自动前进'],['film','显示胶片条'],['marks','独立颜色标记（兼容旧版）'],['scheme','分类快捷键'],['turn','滚轮翻页，按住 Ctrl 缩放'],['center','以画面中心缩放'],['sync','同步缩放对比照片'],['embedded','RAW 放大优先使用内嵌预览'],['cameraFirst','星级冲突时优先机内记录']]],
+ ['本地辅助分析',[['ai','启用本地分析'],['deep','精细分组 · DINOv2'],['device','分组计算设备'],['later','默认用 MobileNetV2 分组。NPU 仅用于默认模型，设备不可用时回退到 CPU。'],['later','质量分按 BRISQUE 画质 65%、边缘细节 20%、曝光 15% 计算，仅供参考。闭眼检查需手动启动，单独显示结果。']]],
  ['导出与原片保护',[['xmp','默认将本地改星写入导出副本的 XMP'],['later','默认复制原片，移动需要再次确认。']]],
  ['性能与缓存',[['preload','预读下一张照片'],['memory','压缩预览内存缓存上限'],['cache','清理本机缩略图缓存']]],
+ ['软件更新',[['auto','启动时自动检查（每天一次）'],['preview','接收预览版'],['release','GitHub Release']]],
  ['快捷键',Object.entries(bindings).map(([k,[name]])=>['key-'+k,name])]
 ];
 function keyFor(k){return opt.keys[k]||bindings[k][1]}
@@ -601,20 +672,37 @@ function settings(){
  set('setBody',sections.flatMap(([title,rows],i)=>rows.filter(([,n])=>q?(title+n).toLowerCase().includes(q):i===section)
  .map(([k,n])=>{
   let ctrl='';
-  if(k.startsWith('key-'))ctrl=btn('record-'+k.slice(4),record===k.slice(4)?'按下组合键…':keyFor(k.slice(4)));
+  if(k==='release')return updatePanel();
+  if(k==='scheme'||k==='device'){
+   const values=k==='scheme'?schemes:{cpu:'CPU',auto:'自动',gpu:'GPU',npu:'NPU'};
+   ctrl=Object.entries(values).map(([v,label])=>btn('choose-'+k+'-'+v,label,opt[k]===v)).join('');
+  }
+  else if(k.startsWith('key-'))ctrl=btn('record-'+k.slice(4),record===k.slice(4)?'按下组合键…':keyFor(k.slice(4))||'未设置');
   else if(k==='cache')ctrl=btn('cache','清理');
   else if(k==='memory')ctrl=[48,96,192].map(v=>btn('memory-'+v,v+' MB',opt.memory===v)).join('');
   else if(k!=='later'){
    const on=k==='theme'?opt.theme==='light':opt[k];
-   ctrl=btn('option-'+k,on?'已开启':'已关闭',on);
+   ctrl=`<button class="switch" role="switch" aria-label="${esc(n)}" aria-checked="${!!on}" data-cmd="option-${k}"></button>`;
   }
   return `<div class="set-row"><div class="set-name">${esc(n)}</div><div class="set-ctrl">${ctrl}</div></div>`;
  })).join('')||'没有匹配项');
 }
-function resetFilters(){origin='all';minStars=0;tag='';tint=null;group='';render(true)}
+function resetFilters(){origin='all';minStars=0;tag='';tint=null;group='';eyeOnly=false;sortScore=false;render(true)}
 let darkness=0;
 function action(cmd,e={}){
  if(!cmd)return;
+ if(cmd==='update-install'&&exporting)return notify('请等待导出完成');
+ if((cmd==='option-preview'||cmd==='reset')&&update.working)return notify('请等待当前更新操作完成');
+ if(cmd.startsWith('update-'))return checkUpdates(cmd.slice(7));
+ if(cmd.startsWith('face-')){
+  const [x,y]=current.eye.suspects[+cmd.slice(5)];
+  view('loupe');cx=x;cy=y;return magnify(5);
+ }
+ if(cmd.startsWith('choose-')){
+  const [,k,v]=cmd.split('-');
+  if(k==='scheme'&&Object.keys(bindings).some(a=>catKeys(v).includes(keyFor(a))))return notify('与已有快捷键冲突，请先修改快捷键');
+  opt[k]=v;save();return settings();
+ }
  if(cmd.startsWith('tab-')){section=+cmd.slice(4);record='';$('setSearch').value='';return settings()}
  if(cmd.startsWith('record-')){record=cmd.slice(7);return settings()}
  if(cmd.startsWith('memory-')){
@@ -623,6 +711,8 @@ function action(cmd,e={}){
  if(cmd.startsWith('option-')){
   const k=cmd.slice(7);if(k==='theme')action(k);else opt[k]=!opt[k];
   if(k==='ai'&&!opt.ai)clearAI();
+  if(k==='marks'&&!opt.marks)tint=null;
+  if(k==='preview')checkUpdates('check');
   save();settings();return render();
  }
  if(cmd.startsWith('edit-'))return editCategory(+cmd.slice(5));
@@ -630,7 +720,7 @@ function action(cmd,e={}){
  if(cmd.startsWith('tint-')){const i=+cmd.slice(5);tint=tint===i?null:i;return render(true)}
  if(cmd.startsWith('ai-')){
   const i=cmd.slice(3);group=group===i?'':i;
-  if(group){tag='';minStars=0;tint=null;origin='all';focusShot(byId.get(analysis.groups[i].best))}
+  if(group){eyeOnly=false;tag='';minStars=0;tint=null;origin='all';focusShot(byId.get(analysis.groups[i].best))}
   return view('gallery');
  }
  if(cmd.startsWith('tag-')){const name=cats[+cmd.slice(4)];tag=tag===name?'':name;return render(true)}
@@ -657,10 +747,21 @@ function action(cmd,e={}){
  case 'defaultColors':return all('.palette input').forEach((el,i)=>el.value=initialColors[i]);
  case 'saveColors':
   colors=all('.palette input').map(el=>el.value);write('palette',colors);action('close');break;
- case 'analyze':
-  if(!indexed||!opt.ai||shots.length<2||exporting)return notify('请先打开包含至少两张照片的文件夹');
-  clearAI();analysis={type:'analyzing',count:0,total:shots.length};render();send('analyze');return;
- case 'stopAI':clearAI();break;
+ case 'analyze':case 'eyes':case 'eyeAll':{
+  const ids=(cmd==='eyes'?[...selected]:shots).map(p=>p.id);
+  if(!indexed||!opt.ai||!ids.length||exporting||job)return notify('请先打开照片并等待当前任务结束');
+  const kind=cmd==='analyze'?'analyze':'eyes';
+  job={kind,count:0,total:ids.length,ids};aiSidebar();
+  send(kind,{ids:kind==='eyes'?ids:undefined,deep:opt.deep,device:opt.device});return;
+ }
+ case 'clearScores':clearScores();break;
+ case 'clearEyes':clearEyes();break;
+ case 'stopAI':stopJob();break;
+ case 'scoreSort':sortScore=!sortScore;break;
+ case 'eyeOnly':eyeOnly=!eyeOnly;if(eyeOnly){group='';tag='';origin='all';minStars=0;tint=null}break;
+ case 'updates':section=sections.findIndex(([t])=>t==='软件更新');$('setSearch').value='';return settings();
+ case 'swap':{const next=pin;pin=current;focusShot(next);break}
+ case 'toggleSync':opt.sync=!opt.sync;cancelUpgrades();$('stageMain').replaceChildren();break;
  case 'allAI':group='';break;
  case 'undo':{
   const last=undo.pop();if(!last)return;
@@ -690,7 +791,7 @@ function action(cmd,e={}){
  case 'plus':case 'minus':return magnify(zoom+(cmd==='plus'?.25:-.25));
  case 'settings':return settings();
  case 'cache':return send('cache',{mb:0});
- case 'reset':opt={...defaults,keys:{}};send('memory',{mb:opt.memory});record='';settings();break;
+ case 'reset':opt={...defaults,keys:{}};tint=null;checkUpdates('check');send('memory',{mb:opt.memory});record='';settings();break;
  case 'export':return exportDialog();
  case 'transfer':return transfer();
  case 'close':record='';cls('modalBg','open',false);cls('settingsBg','open',false);return;
@@ -723,8 +824,8 @@ document.oncontextmenu=e=>{
  const p=byId.get(el.dataset.id);
  if(!p)return;
  if(!selected.has(p)){if(p===pin&&mode==='compare')pin=current;focusShot(p);render()}
- showMenu(btn('loupe','打开大图')+btn('compare','对比')+'<div class="tools">'+colorButtons()+'</div>'+
-  cats.map((c,i)=>btn('cat-'+i,c,p.cat===c)).join('')+btn('clear','取消分类')+(cats.length<10?btn('addCat','＋ 新建分类'):''),e.clientX,e.clientY);
+ showMenu(btn('loupe','打开大图')+btn('compare','对比')+(opt.ai?btn('eyes','检查所选照片闭眼'):'')+(opt.marks?'<div class="tools">'+colorButtons()+'</div>':'')+
+  cats.map((c,i)=>catBtn(p,i)).join('')+btn('clear','取消分类')+(cats.length<10?btn('addCat','＋ 新建分类'):''),e.clientX,e.clientY);
 };
 document.oninput=e=>{
  const t=e.target;
@@ -749,10 +850,13 @@ document.onkeydown=e=>{
  const find=v=>Object.keys(bindings).find(a=>keyFor(a)===v);
  if(record){
   e.preventDefault();
+  if(catKeys().includes(key))return notify('已用于分类，请更换组合键');
   if(find(key)&&find(key)!==record)return notify('该键已用于'+bindings[find(key)][0]);
   opt.keys[record]=key;record='';save();return settings();
  }
  if(active('modalBg')||active('settingsBg')||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
+ const index=catKeys().indexOf(base+k);
+ if(index>=0&&cats[index]){e.preventDefault();if(!e.repeat)action('cat-'+index,e);return}
  const alt=find(base+k);
  const cmd=find(key)||(e.shiftKey&&(alt==='clear'||alt?.startsWith('rate'))?alt:null);
  if(cmd){e.preventDefault();if(!e.repeat||['prev','next'].includes(cmd))action(cmd,e)}
@@ -764,4 +868,8 @@ document.onmousemove=e=>{
  clearTimeout(revealTimer);revealTimer=setTimeout(()=>cls('app','imm-reveal',false),1800);
 };
 send('memory',{mb:opt.memory});
+checkUpdates('info');
+if(opt.auto&&Date.now()-(read('lastUpdate')||0)>86400000){
+ write('lastUpdate',Date.now());checkUpdates('auto');
+}
 render();

@@ -17,6 +17,20 @@ if (!(Test-Path $model)) {
 if ((Get-FileHash $model).Hash -ne 'C0C3F76D93FA3FD6580652A45618618A220FCED18BABF65774ED169DE0432AD5') {
     throw 'MobileNet checksum mismatch'
 }
+function Get-ModelAsset($name,$url,$digest) {
+    $file = Join-Path .build $name
+    if (!(Test-Path $file)) {
+        curl.exe --retry 3 -fLsS $url -o "$file.part"
+        if ($LASTEXITCODE -or (Get-FileHash "$file.part").Hash -ne $digest) { throw "$name download failed" }
+        Move-Item -LiteralPath "$file.part" -Destination $file
+    }
+    if ((Get-FileHash $file).Hash -ne $digest) { throw "$name checksum mismatch" }
+}
+Get-ModelAsset 'mesh.onnx' 'https://huggingface.co/t9749/mediapipe-face-landmarker-onnx/resolve/5c3cc92b90fee044d05504404ed52983b3fd8eab/face_landmarks_detector.onnx' '3cdfb2d9d9b3cfea1420e399e4a580b020083f91440ca68d3682bd0f2626a2e3'
+Get-ModelAsset 'model.yml' 'https://raw.githubusercontent.com/opencv/opencv_contrib/4.12.0/modules/quality/samples/brisque_model_live.yml' '4c44c7eec9e5139830c0bb0e4a044c9cd351ba5bbc9e3798beca3243e2782ff4'
+Get-ModelAsset 'range.yml' 'https://raw.githubusercontent.com/opencv/opencv_contrib/4.12.0/modules/quality/samples/brisque_range_live.yml' 'a18427f4f7ad087524bd0d63389649a3899b51ca6d44a4d5f8d8171f1f914a9c'
+Get-ModelAsset 'yunet.onnx' 'https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx' '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'
+Get-ModelAsset 'dino.onnx' 'https://huggingface.co/Xenova/dinov2-small/resolve/c2bb04a51fab207c420665f1946016107bffc701/onnx/model_quantized.onnx' '3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917'
 $project = [xml](Get-Content src/PhotoCull/PhotoCull.csproj -Raw)
 $version = [string]$project.Project.PropertyGroup[0].Version
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Missing app version' }
@@ -37,7 +51,11 @@ if (!(Test-Path '.build/wix/wix.exe')) {
     dotnet tool install wix --version 5.0.2 --tool-path .build/wix
     if ($LASTEXITCODE) { throw 'WiX installation failed' }
 }
-.build/wix/wix.exe build packaging/PhotoCull.wxs -arch x64 -d "Version=$version" -d "Source=$dest" -intermediateFolder "$stage/obj" -o "$stage/$msi"
+if (!(Test-Path '.wix/extensions/WixToolset.UI.wixext/5.0.2')) {
+    .build/wix/wix.exe extension add WixToolset.UI.wixext/5.0.2
+    if ($LASTEXITCODE) { throw 'WiX UI installation failed' }
+}
+.build/wix/wix.exe build packaging/PhotoCull.wxs -ext WixToolset.UI.wixext -culture zh-CN -arch x64 -d "Version=$version" -d "Source=$dest" -intermediateFolder "$stage/obj" -o "$stage/$msi"
 if ($LASTEXITCODE) { throw 'MSI build failed' }
 $out = "artifacts/v$version"
 New-Item -ItemType Directory -Force $out | Out-Null

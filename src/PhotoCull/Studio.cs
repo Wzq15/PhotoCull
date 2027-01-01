@@ -63,7 +63,7 @@ internal sealed partial class Studio : Window
             }
         };
         Closing+=(_,e)=>{ if(busy) { e.Cancel=true; Send(new{type="notice",text="导出中，请稍候"}); } };
-        Closed+=(_,_)=>{ scope.Cancel(); web.Dispose(); };
+        Closed+=(_,_)=>{ scope.Cancel(); download?.Cancel(); web.Dispose(); };
     }
 
     async void Resource(object? sender,CoreWebView2WebResourceRequestedEventArgs e)
@@ -77,10 +77,11 @@ internal sealed partial class Studio : Window
             if(key is "index.html" or "theme.css" or "workspace.css" or "app.js") {
                 data=typeof(Studio).Assembly.GetManifestResourceStream("PhotoCull.UI."+key);
                 mime=key.EndsWith("html") ? "text/html" : key.EndsWith(".css") ? "text/css" : "text/javascript";
-            } else if(key.Split('/') is ["img",var id,var kind] && kind is "thumb" or "view" or "full"
+            } else if(key.Split('/') is ["img",var id,var kind] && kind is "thumb" or "view" or "full" or "embedded"
                 && shots.TryGetValue(id,out var s)) {
                 var bytes=await Pictures.Get(s,kind,scope.Token);
                 if(bytes.AsSpan().StartsWith("RIFF"u8)) mime="image/webp";
+                if(bytes.Length>=4&&bytes[0]==137&&bytes.AsSpan(1,3).SequenceEqual("PNG"u8)) mime="image/png";
                 data=new MemoryStream(bytes,false);
             }
             if(data==null) throw new FileNotFoundException();
@@ -152,7 +153,13 @@ internal sealed partial class Studio : Window
                     finally { busy=false; Send(new{type="idle"}); }
                     break;
                 case "analyze" when !busy:
-                    await Analyze();
+                    await Analyze(m,false);
+                    break;
+                case "eyes" when !busy:
+                    await Analyze(m,true);
+                    break;
+                case "update":
+                    await Update(m.GetProperty("action").GetString(),m.TryGetProperty("preview",out var pr)&&pr.GetBoolean());
                     break;
                 case "stopAI":
                     analysisJob?.Cancel();
