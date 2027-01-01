@@ -760,7 +760,7 @@ function renderCompareBar(visible, current) {
   const pinned = shots.find((s) => s.id === pinnedId) || visible[0];
   bar.innerHTML = `
     <div class="grp">
-      <button type="button" class="btn xs" data-view="loupe">← 退出对比</button>
+      <button type="button" class="btn xs" data-view="gallery">← 退出对比</button>
       <span class="mini-tag">锁定主图：${esc(pinned?.name || '')}</span>
       <span class="mini-tag">候选图：${esc(current?.name || '')}</span>
     </div>
@@ -817,7 +817,6 @@ function renderStage(visible, current) {
                   </div>
                   <div class="card-hover-acts">
                     <button type="button" class="hover-btn" data-quick-pick="${s.id}">保留</button>
-                    <button type="button" class="hover-btn" data-quick-loupe="${s.id}">大图</button>
                     <button type="button" class="hover-btn" data-quick-compare="${s.id}">对比</button>
                   </div>
                 </div>
@@ -1094,14 +1093,14 @@ function renderStatusBar(visible, current) {
     $('statusLeft').innerHTML = `
       <span>网格密度</span>
       <input type="range" id="densitySlider" min="150" max="340" value="${settings.cardWidth}" style="width:92px;accent-color:var(--c-accent);">
-      <span class="mini-tag">双击卡片进大图 · 右键唤出菜单</span>
+      <span class="mini-tag">双击照片切换大图 · 右键对比</span>
     `;
   } else {
     $('statusLeft').innerHTML = `
-      <button type="button" class="btn xs" data-view="gallery">返回画廊</button>
       <button type="button" class="btn xs ${settings.showFilmstrip ? 'active' : ''}" data-cmd="toggleFilm">胶片条</button>
       <button type="button" class="btn xs ${settings.showHud ? 'active' : ''}" data-cmd="toggleHud">参数浮层</button>
       <button type="button" class="btn xs" data-cmd="toggleDecodeSim">模拟切换解码质量</button>
+      ${viewMode === 'loupe' ? '<span class="mini-tag">双击照片返回画廊</span>' : ''}
     `;
   }
   const idx = current ? visible.findIndex((s) => s.id === current.id) + 1 : 0;
@@ -1434,7 +1433,6 @@ function openContextMenu(x, y, shot) {
   renderAll();
   const menu = $('ctxMenu');
   menu.innerHTML = `
-    <button type="button" class="btn" data-ctx="loupe">进入大图查看</button>
     <button type="button" class="btn" data-ctx="compare">以此图为主图并排对比</button>
     <div class="ctx-sep"></div>
     <button type="button" class="btn" data-ctx="pick">标记为保留</button>
@@ -1594,12 +1592,6 @@ document.addEventListener('click', (e) => {
     setFlag('pick');
     return;
   }
-  const quickLoupe = e.target.closest('[data-quick-loupe]');
-  if (quickLoupe) {
-    currentId = quickLoupe.dataset.quickLoupe;
-    setView('loupe');
-    return;
-  }
   const quickCompare = e.target.closest('[data-quick-compare]');
   if (quickCompare) {
     currentId = quickCompare.dataset.quickCompare;
@@ -1610,7 +1602,13 @@ document.addEventListener('click', (e) => {
   const card = e.target.closest('.card[data-shot-id]');
   if (card) {
     currentId = card.dataset.shotId;
-    renderAll();
+    all('.card[data-shot-id]').forEach((el) => el.classList.toggle('selected', el.dataset.shotId === currentId));
+    const visible = getVisibleShots();
+    const current = getCurrentShot(visible);
+    renderSidebar(current);
+    renderCullBar(current);
+    renderInspector(current);
+    renderStatusBar(visible, current);
     return;
   }
 
@@ -1685,6 +1683,8 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('dblclick', (e) => {
+  if (e.target.closest('button') || e.target.closest('.ai-box')) return;
+
   const card = e.target.closest('.card[data-shot-id]');
   if (card) {
     currentId = card.dataset.shotId;
@@ -1693,6 +1693,11 @@ document.addEventListener('dblclick', (e) => {
   }
   if (e.target.closest('#previewFrame')) {
     setView('loupe');
+    return;
+  }
+  if (viewMode === 'loupe' && e.target.closest('#loupePane')) {
+    if (immersive) toggleImmersive(false);
+    setView('gallery');
   }
 });
 
@@ -1735,7 +1740,6 @@ $('btnResetSettings').onclick = () => { settings = { ...DEFAULT_SETTINGS }; rend
 $('btnExport').onclick = openExportModal;
 $('btnResetFilters').onclick = resetFilters;
 $('btnEditCats').onclick = openBatchCatModal;
-$('btnOpenLoupe').onclick = () => setView('loupe');
 $('btnImmersive').onclick = () => toggleImmersive(true);
 $('btnExitImm').onclick = () => toggleImmersive(false);
 

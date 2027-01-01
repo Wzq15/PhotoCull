@@ -28,11 +28,7 @@
       </div>
 
       <div class="tb-center">
-        <div class="seg" role="group" aria-label="视图切换">
-          <button type="button" class="seg-btn active" data-view="gallery">画廊</button>
-          <button type="button" class="seg-btn" data-view="loupe">大图</button>
-          <button type="button" class="seg-btn" data-view="compare">并排对比</button>
-        </div>
+        <button type="button" class="btn active" data-view="gallery" title="返回画廊（双击照片在画廊与大图间切换）">画廊</button>
         <div class="v-sep"></div>
         <button type="button" class="btn ai-toggle" id="btnAiMaster" title="切换本地 AI 辅助（关闭后界面无干扰）">
           <span class="ai-dot"></span>
@@ -141,7 +137,7 @@
         <div class="panel-sec preview-sec" id="previewSec">
           <div class="sec-head">
             <span>快速预览</span>
-            <button type="button" class="btn xs" id="btnOpenLoupe">进入大图</button>
+            <span class="mini-tag">双击进大图</span>
           </div>
           <div class="preview-frame" id="previewFrame" title="双击进入大图"></div>
           <div class="preview-foot" id="previewFoot"></div>
