@@ -54,7 +54,8 @@ internal static class Analysis
         if(Math.Abs(Math.Log(a.Aspect/b.Aspect))>.12)return false;
         float sim=0;
         for(int i=0;i<a.Vector.Length;i++)sim+=a.Vector[i]*b.Vector[i];
-        if(sim<.84f)return false;
+        // Similar backgrounds can mask a different subject (see tests/ai-cases.md).
+        if(sim<.90f)return false;
         int delta=0;
         for(int i=0;i<a.Pixels.Length;i+=7)delta+=Math.Abs(a.Pixels[i]-b.Pixels[i]);
         return delta*7.0/a.Pixels.Length<30;
@@ -63,6 +64,7 @@ internal static class Analysis
     // Only compare nearby frames. A burst must stay similar to its first frame.
     public static async Task<AnalysisResult> Run(Shot[] shots,Action<int> progress,CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         using var options=new SessionOptions {IntraOpNumThreads=2,InterOpNumThreads=1};
         using var model=new InferenceSession(Path.Combine(AppContext.BaseDirectory,"mobilenetv2-12.onnx"),options);
         var active=new List<(Feature Anchor,int Last,List<(string Id,double Detail)> Members)>();
@@ -80,6 +82,7 @@ internal static class Analysis
                 byte[] data=await Pictures.Get(shots[i],"thumb",token);
                 token.ThrowIfCancellationRequested();
                 var f=Extract(model,shots[i].Id,data);
+                token.ThrowIfCancellationRequested();
                 int j=active.FindLastIndex(g=>Match(g.Anchor,f));
                 if(j<0)active.Add((f,i,[(f.Id,f.Detail)]));
                 else{
@@ -90,9 +93,11 @@ internal static class Analysis
             } catch(Exception e) when(e is not (OperationCanceledException or OnnxRuntimeException or OutOfMemoryException)) {
                 skipped++;
             }
+            token.ThrowIfCancellationRequested();
             if(i%16==0)progress(i+1);
         }
         foreach(var g in active)Finish(g.Members);
+        token.ThrowIfCancellationRequested();
         return new(groups.ToArray(),skipped);
     }
 }

@@ -26,6 +26,7 @@ internal static class Pictures
 
     public static async Task<byte[]> Get(Shot s,string kind,CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         bool thumb = kind=="thumb";
         var gate = thumb ? Small : Large;
         string key=s.Id+kind;
@@ -35,9 +36,14 @@ internal static class Pictures
             return await Task.Run(() => {
                 string path=Path.Combine(Cache,s.Id+".jpg");
                 if(thumb && File.Exists(path)) {
-                    try { return File.ReadAllBytes(path); } catch(IOException) {}
+                    try {
+                        var cached=File.ReadAllBytes(path);
+                        token.ThrowIfCancellationRequested();
+                        return cached;
+                    } catch(IOException) {} catch(UnauthorizedAccessException) {}
                 }
-                var bytes=Render(s,thumb ? 480 : kind=="view" ? 2048 : 0);
+                var bytes=Render(s,thumb ? 480 : kind=="view" ? 2048 : 0,token);
+                token.ThrowIfCancellationRequested();
                 if(thumb) {
                     try {
                         Directory.CreateDirectory(Cache);
@@ -63,16 +69,84 @@ internal static class Pictures
         } finally { gate.Release(); }
     }
 
-    public static byte[] Render(Shot s,int limit)
+    public static byte[] Render(Shot s,int limit) => Render(s,limit,default);
+
+    static byte[] Render(Shot s,int limit,CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if(s.Primary.Extension.Equals(".webp",StringComparison.OrdinalIgnoreCase))
+            return File.ReadAllBytes(s.Primary.FullName);
+        if(s.Partner is not { } jpeg) return RenderFile(s.Primary,limit,token);
+
+        // Try each member at most once, including failures deferred until JPEG encoding.
+        var first=limit>0 ? jpeg : s.Primary;
+        var second=limit>0 ? s.Primary : jpeg;
+        try { return RenderFile(first,limit,token,paired:true); }
+        catch(Exception e) when(ImageFailure(e)) {
+            token.ThrowIfCancellationRequested();
+            try { return RenderFile(second,limit,token,paired:true); }
+            catch(Exception other) when(ImageFailure(other)) {
+                token.ThrowIfCancellationRequested();
+                throw new InvalidDataException("RAW 和配对 JPEG 均无法读取",other);
+            }
+        }
+    }
+
+    internal static bool ImageFailure(Exception e) =>
+        e is IOException or UnauthorizedAccessException or InvalidDataException
+          or FileFormatException or NotSupportedException and not PlatformNotSupportedException or COMException;
+
+    static bool CompleteJpeg(Stream input,CancellationToken token)
+    {
+        // WIC can fill missing scan lines without an error. Most files end with EOI.
+        if(input.Length<4 || input.ReadByte()!=0xff || input.ReadByte()!=0xd8) return false;
+        input.Seek(-2,SeekOrigin.End);
+        if(input.ReadByte()==0xff && input.ReadByte()==0xd9) return true;
+
+        // Cameras can append data after EOI. Skip header segments first so a
+        // thumbnail in EXIF cannot make a truncated main scan appear complete.
+        input.Position=2;
+        while(input.ReadByte()==0xff) {
+            token.ThrowIfCancellationRequested();
+            int marker;
+            do {
+                token.ThrowIfCancellationRequested();
+                marker=input.ReadByte();
+            } while(marker==0xff);
+            int hi=input.ReadByte(),lo=input.ReadByte();
+            int length=hi*256+lo;
+            if(hi<0 || lo<0 || length<2) return false;
+            input.Seek(length-2,SeekOrigin.Current);
+            if(marker!=0xda) continue;
+
+            Span<byte> buffer=stackalloc byte[8192];
+            int previous=-1,count;
+            while((count=input.Read(buffer))>0) {
+                token.ThrowIfCancellationRequested();
+                if((previous==0xff && buffer[0]==0xd9) ||
+                    buffer[..count].IndexOf((ReadOnlySpan<byte>)[0xff,0xd9])>=0) return true;
+                previous=buffer[count-1];
+            }
+            break;
+        }
+        return false;
+    }
+
+    static byte[] RenderFile(FileInfo file,int limit,CancellationToken token,bool paired=false)
+    {
+        token.ThrowIfCancellationRequested();
         BitmapSource bmp;
-        var file=limit>0 && s.Partner!=null ? s.Partner : s.Primary;
-        if(file.Extension.Equals(".webp",StringComparison.OrdinalIgnoreCase))
-            return File.ReadAllBytes(file.FullName);
-        if(Catalog.IsRaw(file)) {
-            try { bmp=Raw.Read(file.FullName,limit); }
-            catch(InvalidDataException) when (s.Partner!=null) { bmp=Read(s.Partner.OpenRead(),limit); }
-        } else bmp=Read(file.OpenRead(),limit);
+        if(Catalog.IsRaw(file)) bmp=Raw.Read(file.FullName,limit,token);
+        else {
+            using var input=file.OpenRead();
+            if(paired) {
+                if(!CompleteJpeg(input,token)) throw new InvalidDataException("配对 JPEG 不完整");
+                input.Position=0;
+                token.ThrowIfCancellationRequested();
+            }
+            bmp=Read(input,limit);
+        }
+        token.ThrowIfCancellationRequested();
         double scale=limit==0 ? 1 : (double)limit/Math.Max(bmp.PixelWidth,bmp.PixelHeight);
         if(scale<1) bmp=new TransformedBitmap(bmp,new ScaleTransform(scale,scale));
         var encoder=new JpegBitmapEncoder { QualityLevel=limit==480 ? 82 : 96 };
@@ -90,7 +164,7 @@ internal static class Pictures
             try {
                 if(frame.Metadata is BitmapMetadata m)
                     angle=Convert.ToInt32(m.GetQuery("/app1/ifd/{ushort=274}")??m.GetQuery("/ifd/{ushort=274}")??1);
-            } catch(Exception) {}
+            } catch(Exception e) when(ImageFailure(e) || e is FormatException or OverflowException or InvalidCastException) {}
             int w=frame.PixelWidth,h=frame.PixelHeight;
             input.Position=0;
             var bmp=new BitmapImage();
@@ -123,26 +197,41 @@ internal static class Raw
     [DllImport(Dll)] static extern void libraw_dcraw_clear_mem(nint p);
     [DllImport(Dll)] static extern void libraw_close(nint c);
 
-    public static BitmapSource Read(string file,int limit)
+    // libraw_const.h: resource exhaustion and cancellation must reach the caller.
+    static int Check(int status)
     {
+        if(status is -100007 or -100013) throw new OutOfMemoryException();
+        if(status==-100010) throw new OperationCanceledException();
+        return status;
+    }
+
+    public static BitmapSource Read(string file,int limit,CancellationToken token=default)
+    {
+        token.ThrowIfCancellationRequested();
         var c=libraw_init(0);
         if(c==0) throw new OutOfMemoryException();
         try {
-            if(libraw_open_wfile(c,file)!=0) throw new InvalidDataException();
-            if(limit>0 && libraw_unpack_thumb(c)==0) {
+            if(Check(libraw_open_wfile(c,file))!=0) throw new InvalidDataException();
+            token.ThrowIfCancellationRequested();
+            if(limit>0 && Check(libraw_unpack_thumb(c))==0) {
                 try {
-                    var preview=Decode(libraw_dcraw_make_mem_thumb(c,out _),limit);
+                    token.ThrowIfCancellationRequested();
+                    var preview=Decode(libraw_dcraw_make_mem_thumb(c,out int error),limit,error);
                     if(Math.Max(preview.PixelHeight,preview.PixelWidth)>=Math.Min(1024,limit/2)) return preview;
-                } catch(Exception) {}
+                } catch(Exception e) when(Pictures.ImageFailure(e)) {}
             }
-            if(libraw_unpack(c)!=0 || libraw_dcraw_process(c)!=0) throw new InvalidDataException();
-            return Decode(libraw_dcraw_make_mem_image(c,out _),limit);
+            token.ThrowIfCancellationRequested();
+            if(Check(libraw_unpack(c))!=0) throw new InvalidDataException();
+            token.ThrowIfCancellationRequested();
+            if(Check(libraw_dcraw_process(c))!=0) throw new InvalidDataException();
+            token.ThrowIfCancellationRequested();
+            return Decode(libraw_dcraw_make_mem_image(c,out int status),limit,status);
         } finally { libraw_close(c); }
     }
 
-    static BitmapSource Decode(nint p,int limit)
+    static BitmapSource Decode(nint p,int limit,int status)
     {
-        if(p==0) throw new InvalidDataException();
+        if(p==0) { Check(status); throw new InvalidDataException(); }
         try {
             int h=(ushort)Marshal.ReadInt16(p,4), w=(ushort)Marshal.ReadInt16(p,6), size=Marshal.ReadInt32(p,12);
             if(size<=0 || size>600_000_000) throw new InvalidDataException();
