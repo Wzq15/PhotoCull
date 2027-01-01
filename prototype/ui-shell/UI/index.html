@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>PhotoCull · UI 空壳原型</title>
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- Top Bar -->
+    <header class="topbar" id="topBar">
+      <div class="tb-left">
+        <button type="button" class="brand" id="btnHome" title="返回画廊">
+          <span class="brand-icon" aria-hidden="true"></span>
+          <span class="brand-name">PhotoCull</span>
+          <span class="shell-pill">UI 空壳</span>
+        </button>
+        <div class="v-sep"></div>
+        <button type="button" class="btn" id="btnDemoFolder" title="切换内置模拟拍摄目录">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+          <span id="folderLabel">SD卡 · 晚会活动连拍</span>
+        </button>
+        <button type="button" class="btn icon active" id="btnToggleLeft" title="显示 / 收起左栏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
+      </div>
+
+      <div class="tb-center">
+        <div class="seg" role="group" aria-label="视图切换">
+          <button type="button" class="seg-btn active" data-view="gallery">画廊</button>
+          <button type="button" class="seg-btn" data-view="loupe">大图</button>
+          <button type="button" class="seg-btn" data-view="compare">并排对比</button>
+        </div>
+        <div class="v-sep"></div>
+        <button type="button" class="btn ai-toggle" id="btnAiMaster" title="切换本地 AI 辅助（关闭后界面无干扰）">
+          <span class="ai-dot"></span>
+          <span id="aiMasterLabel">本地 AI：关</span>
+        </button>
+      </div>
+
+      <div class="tb-right">
+        <button type="button" class="btn" id="btnUndo" title="撤销上一步操作" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10h11a5 5 0 1 1 0 10H9"/><polyline points="7 6 3 10 7 14"/></svg>
+          <span>撤销</span>
+          <span class="badge-num" id="undoCount">0</span>
+        </button>
+        <button type="button" class="btn icon" id="btnTheme" title="切换深色暗房 / 日间浅色">
+          <svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+          <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button type="button" class="btn icon active" id="btnToggleRight" title="显示 / 收起右栏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+        </button>
+        <button type="button" class="btn icon" id="btnSettings" title="设置中心">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <div class="v-sep"></div>
+        <button type="button" class="btn primary" id="btnExport">导出入选</button>
+      </div>
+    </header>
+
+    <!-- Live Counting Filter & Progress Strip -->
+    <div class="filter-strip" id="filterStrip">
+      <div class="filter-pills" id="filterPills"></div>
+      <div class="filter-right">
+        <div class="progress-wrap" title="整批筛选进度">
+          <span class="progress-label" id="progressLabel">已筛 0 / 0</span>
+          <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+        </div>
+        <button type="button" class="btn xs" id="btnResetFilters" title="清除全部筛选条件">重置筛选</button>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="workspace" id="workspace">
+      <!-- Left Sidebar -->
+      <aside class="sidebar" id="leftPanel">
+        <div class="panel-sec">
+          <div class="sec-head">
+            <span>选片逻辑</span>
+          </div>
+          <div class="seg full" id="cullModeSeg">
+            <button type="button" class="seg-btn active" data-cullmode="four">完整四态</button>
+            <button type="button" class="seg-btn" data-cullmode="pick">仅选入选</button>
+          </div>
+        </div>
+
+        <div class="panel-sec">
+          <div class="sec-head">
+            <span>分类目录（含代表色）</span>
+            <button type="button" class="btn xs" id="btnEditCats">批量编辑</button>
+          </div>
+          <div class="nav-list" id="catList"></div>
+        </div>
+
+        <div class="panel-sec">
+          <div class="sec-head">
+            <span>星级来源</span>
+            <span class="mini-tag" id="starFilterTag">不限</span>
+          </div>
+          <div class="nav-list" id="originList"></div>
+          <div class="star-filter-row" id="minStarRow"></div>
+        </div>
+
+        <div class="panel-sec ai-panel" id="aiSidebarSec">
+          <div class="sec-head">
+            <span>本地 AI 辅助</span>
+            <span class="mini-tag" id="aiSideState">已关闭</span>
+          </div>
+          <div id="aiSideBody"></div>
+        </div>
+      </aside>
+
+      <!-- Center Stage -->
+      <div class="stage-col">
+        <!-- Compare Top Control Bar (Visible only in compare mode) -->
+        <div class="compare-bar hidden" id="compareBar"></div>
+
+        <!-- Viewport -->
+        <main class="stage-main" id="stageMain">
+          <!-- Gallery / Loupe / Compare rendered dynamically -->
+        </main>
+
+        <!-- Micro Feedback Flash Badge -->
+        <div class="feedback-badge" id="feedbackBadge" aria-live="polite"></div>
+
+        <!-- Floating Category Rail (Loupe & Fullscreen) -->
+        <aside class="float-rail hidden" id="floatRail"></aside>
+
+        <!-- High-Frequency Culling & Zoom Bar -->
+        <div class="cull-bar" id="cullBar"></div>
+
+        <!-- Bottom Filmstrip (Loupe & Compare) -->
+        <div class="filmstrip hidden" id="filmstrip"></div>
+      </div>
+
+      <!-- Right Inspector -->
+      <aside class="inspector" id="rightPanel">
+        <div class="panel-sec preview-sec" id="previewSec">
+          <div class="sec-head">
+            <span>快速预览</span>
+            <button type="button" class="btn xs" id="btnOpenLoupe">进入大图</button>
+          </div>
+          <div class="preview-frame" id="previewFrame" title="双击进入大图"></div>
+          <div class="preview-foot" id="previewFoot"></div>
+        </div>
+
+        <div class="panel-sec">
+          <div class="sec-head">
+            <span>直方图与曝光</span>
+            <span class="mini-tag" id="histSourceTag">内嵌预览</span>
+          </div>
+          <div class="hist-box" id="histBox"></div>
+          <div class="exif-strip" id="exifStrip"></div>
+        </div>
+
+        <div class="panel-sec">
+          <div class="sec-head">
+            <span>星级来源（不改原片）</span>
+          </div>
+          <div class="kv-list" id="starSourceList"></div>
+          <div class="conflict-banner hidden" id="conflictBanner"></div>
+        </div>
+
+        <div class="panel-sec">
+          <div class="sec-head">
+            <span>文件身份与配对</span>
+            <span class="mini-tag" id="decodeTag">内嵌预览</span>
+          </div>
+          <div class="kv-list" id="fileIdentityList"></div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Status Bar -->
+    <footer class="statusbar" id="statusBar">
+      <div class="sb-l" id="statusLeft"></div>
+      <div class="sb-r">
+        <span class="shell-note">仅 UI 空壳模拟 · 不读写任何磁盘原片</span>
+        <div class="v-sep sm"></div>
+        <span class="mono" id="statusStats"></span>
+        <div class="v-sep sm"></div>
+        <button type="button" class="imm-btn" id="btnImmersive" title="进入沉浸全屏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          <span>沉浸全屏</span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Exit Immersive Button -->
+    <button type="button" class="imm-exit" id="btnExitImm" title="退出沉浸全屏">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+      <span>退出沉浸全屏</span>
+    </button>
+  </div>
+
+  <!-- Context Menu -->
+  <div class="ctx" id="ctxMenu"></div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Generic Modal (Demo Folders / Batch Categories / Export Safety Dialog) -->
+  <div class="modal-bg" id="modalBg" role="dialog" aria-modal="true">
+    <div class="modal" id="modalBox"></div>
+  </div>
+
+  <!-- Two-Column Settings Center -->
+  <div class="set-bg" id="settingsBg" role="dialog" aria-modal="true" aria-label="设置中心">
+    <div class="set-win">
+      <nav class="set-nav">
+        <div class="set-nav-title">设置中心</div>
+        <input type="text" class="set-search" id="setSearch" placeholder="搜索设置项…" autocomplete="off">
+        <div class="set-tabs" id="setTabs"></div>
+        <div class="set-nav-foot">
+          <span>PhotoCull UI 空壳</span>
+          <button type="button" class="btn xs" id="btnResetSettings">恢复默认</button>
+        </div>
+      </nav>
+      <div class="set-main">
+        <div class="set-head">
+          <span class="set-head-title" id="setHeadTitle">通用与外观</span>
+          <button type="button" class="btn icon" id="btnCloseSettings" title="关闭">✕</button>
+        </div>
+        <div class="set-body" id="setBody"></div>
+      </div>
+    </div>
+  </div>
+
+<script src="shell.js"></script>
+</body>
+</html>
