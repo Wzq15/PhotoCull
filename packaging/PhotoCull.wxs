@@ -1,0 +1,47 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="PhotoCull" Manufacturer="PhotoCull" Version="$(var.Version)"
+           UpgradeCode="F1A365FA-C477-4B62-B4F7-43F1B64F8454" Scope="perUser" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of PhotoCull is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
+    <Icon Id="PhotoCull.ico" SourceFile="src\PhotoCull\PhotoCull.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PhotoCull.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Wzq15/PhotoCull" />
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="PhotoCull">
+          <Component Id="App" Guid="A5179B78-0C5A-4C90-A47B-45F50A63CA4C">
+            <File Id="PhotoCullExe" Source="$(var.Source)\PhotoCull.exe" />
+            <Shortcut Id="StartPhotoCull" Name="PhotoCull" Directory="ProgramMenuFolder"
+                      Target="[#PhotoCullExe]" WorkingDirectory="INSTALLFOLDER" Icon="PhotoCull.ico" />
+            <RegistryValue Root="HKCU" Key="Software\PhotoCull\Installer" Name="Version"
+                           Type="string" Value="$(var.Version)" KeyPath="yes" />
+            <RemoveFolder Id="RemoveApplication" On="uninstall" />
+          </Component>
+          <Directory Id="Licenses" Name="Licenses">
+            <Component Id="Notices" Guid="F5CC2D62-0152-4A01-A079-3D3912B8D1D9">
+              <RegistryValue Root="HKCU" Key="Software\PhotoCull\Installer" Name="Notices"
+                             Type="integer" Value="1" KeyPath="yes" />
+              <File Source="$(var.Source)\Licenses\Apache-2.0.txt" />
+              <File Source="$(var.Source)\Licenses\COPYRIGHT" />
+              <File Source="$(var.Source)\Licenses\LICENSE.CDDL" />
+              <File Source="$(var.Source)\Licenses\ONNXRuntime-LICENSE" />
+              <File Source="$(var.Source)\Licenses\ONNXRuntime-ThirdPartyNotices.txt" />
+              <File Source="$(var.Source)\Licenses\THIRD_PARTY.md" />
+              <File Source="$(var.Source)\Licenses\WebView2-LICENSE.txt" />
+              <File Source="$(var.Source)\Licenses\WebView2-NOTICE.txt" />
+              <File Source="$(var.Source)\Licenses\XMP-BSD.txt" />
+              <File Source="$(var.Source)\Licenses\dotnet.txt" />
+              <File Source="$(var.Source)\Licenses\dotnet-notices.txt" />
+              <RemoveFolder Id="RemoveNotices" On="uninstall" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="PhotoCull" Title="PhotoCull" Level="1">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="Notices" />
+    </Feature>
+  </Package>
+</Wix>

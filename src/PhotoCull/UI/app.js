@@ -170,7 +170,7 @@ chrome.webview.addEventListener('message',({data:m})=>{
  case 'analysisError':
   analysis=null;group='';render();notify(m.text);break;
  case 'notice':notify(m.text);
- case 'decoder':dialog('无法加载 RAW 解码器','请确认已完整解压便携包，PhotoCull.exe 旁有 libraw.dll，并已安装 Microsoft Visual C++ v14 x64 运行库。普通图片仍可浏览。');break;
+ case 'decoder':dialog('无法加载 RAW 解码器','请检查 Microsoft Visual C++ v14 x64 运行库。解码器已内置，如问题持续，请重新安装或从官方发布页获取完整便携包。普通图片仍可浏览。');break;
  }
 });
 function metadataUpdate(){
@@ -399,6 +399,7 @@ function upgrade(el,actual=false,retry=false){
   }
  };
  el.wantPixel=actual;
+ el.detailRequested=actual||retry||zoom>1;
  if(el.dataset.detail==='full'){syncPreviewBadge(el);fitPixel();return}
  if(el.dataset.detail==='preview'&&!retry){syncPreviewBadge(el);fitPixel();return}
  if(retry&&el.dataset.detail==='preview')delete el.dataset.detail;
@@ -407,18 +408,18 @@ function upgrade(el,actual=false,retry=false){
  el.reqSeq=seq;
  el.pending=setTimeout(async()=>{
   el.pending=null;
-  if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||zoom===1&&!el.wantPixel)return;
+  if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||!el.detailRequested)return;
   const high=new Image();
   high.draggable=false;
   high.src=img(byId.get(id),'full');
   try{
    await high.decode();
-   if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||zoom===1&&!el.wantPixel)return;
+   if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||!el.detailRequested)return;
    if(!high.naturalWidth||!high.naturalHeight||nearlyBlank(high)&&!nearlyBlank(preview))throw Error();
    el.replaceChild(high,preview);el.dataset.detail='full';
    syncPreviewBadge(el);
   }catch{
-   if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id)return;
+   if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||!el.detailRequested)return;
    el.dataset.detail='preview';
    syncPreviewBadge(el);
    notify('高清解码未成功，继续放大现有预览');
@@ -444,7 +445,7 @@ function viewer(){
  hud();
  all('.pane img').forEach(pic=>{
   const el=pic.parentElement;
-  pic.onload=()=>{transform();if(zoom>1||el.wantPixel)upgrade(el,!!el.wantPixel)};
+  pic.onload=()=>{transform();if(zoom>1||el.detailRequested)upgrade(el,!!el.wantPixel,!!el.detailRequested)};
   pic.onerror=()=>{if(!pic.src.endsWith('thumb'))pic.src=img(byId.get(el.dataset.id),'thumb')};
   if(pic.complete&&pic.naturalWidth)pic.onload();
  });
@@ -485,6 +486,7 @@ function magnify(n,e){
  zoom=z;if(zoom===1)resetZoom();
  for(const el of all('.pane')){
   el.wantPixel=false;
+  el.detailRequested=zoom>1;
   if(zoom>1)upgrade(el);
  }
  transform();

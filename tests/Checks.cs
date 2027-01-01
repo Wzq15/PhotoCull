@@ -11,6 +11,43 @@ internal static class Checks
         if(!ok) throw new InvalidOperationException(name);
         File.AppendAllText(log,"PASS "+name+"\n");
     }
+    static void CheckReleaseCases(Shot original,string dir)
+    {
+        string source=Directory.CreateDirectory(Path.Combine(dir,"pairs")).FullName;
+        var raw=original.Primary.CopyTo(Path.Combine(source,"p.dng"));
+        string jpeg=Path.Combine(source,"p.jpg");
+        File.WriteAllBytes(jpeg,File.ReadAllBytes(original.Partner!.FullName)[..300]);
+        var pair=Catalog.Scan(source,default).Single();
+        var single=pair with {Partner=null};
+        Check(Pictures.Render(pair,480).SequenceEqual(Pictures.Render(single,480)),"truncated partner fallback");
+        File.Move(jpeg,jpeg+".missing");
+        Check(Pictures.Render(pair,2048).SequenceEqual(Pictures.Render(single,2048)),"missing partner fallback");
+        using var stop=new CancellationTokenSource();
+        stop.Cancel();
+        bool cancelled=false;
+        try { Pictures.Get(pair,"view",stop.Token).GetAwaiter().GetResult(); }
+        catch(OperationCanceledException) { cancelled=true; }
+        Check(cancelled,"cancelled preview");
+        using var stopAI=new CancellationTokenSource();
+        cancelled=false;
+        try { Analysis.Run([original],_=>stopAI.Cancel(),stopAI.Token).GetAwaiter().GetResult(); }
+        catch(OperationCanceledException) { cancelled=true; }
+        Check(cancelled,"analysis cancelled at final progress");
+        string side=Path.ChangeExtension(raw.FullName,".xmp");
+        var photo=single with {Sidecar=side};
+        string output=Path.Combine(dir,"unsafe-side");
+        foreach(string invalid in new[]{"rdf:about='other' xmp:Rating='4'","xmp:Rating='9'","rdf:nodeID='other' xmp:Rating='1'"}) {
+            string xml=$"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:xmp='{Catalog.Xmp}' {invalid}/></rdf:RDF>";
+            File.WriteAllText(side,xml);
+            var meta=Catalog.ReadInfo(photo);
+            Check(meta.ContainsKey("error")&&!meta.ContainsKey("side"),"invalid sidecar read");
+            bool blocked=false;
+            try { Transfer.One(new(photo,"",3),output,false); } catch(InvalidDataException) { blocked=true; }
+            Check(blocked&&!Directory.EnumerateFiles(output).Any()&&File.ReadAllText(side)==xml,"unsafe merge blocked");
+        }
+        File.WriteAllText(side,File.ReadAllText(original.Sidecar!).Replace("Rating=\"3\"","Rating=\"0\""));
+        Check(Catalog.ReadInfo(photo)["side"]=="0","explicit zero rating");
+    }
     public static int Run(string[] args)
     {
         string dir=Path.GetFullPath(args[0]);
@@ -25,6 +62,7 @@ internal static class Checks
             Check(i["partner"]=="4" && i["side"]=="3","EXIF and XMP");
             Check(Pictures.Render(s,480).Length>100,"thumbnail");
             Check(Pictures.Render(s,0).Length>100,"LibRaw synthetic DNG");
+            CheckReleaseCases(s,dir);
             foreach(var p in shots.Where(p=>p.Primary.Name.StartsWith("plate")))
                 Check(Pictures.Render(p,480).Length>100,p.Primary.Extension);
             var folder=Path.Combine(dir,"out");
@@ -95,10 +133,36 @@ internal sealed partial class Studio
         }
         await Wait("!!document.querySelector('.welcome')");
         await Snap("start");
+        var timer=System.Diagnostics.Stopwatch.StartNew();
         var loading=LoadFolder(root);
         await Wait("shots.length===1021 && !!document.querySelector('.g-cell img')?.naturalWidth");
+        var firstMs=timer.ElapsedMilliseconds;
         await loading;
         await Wait("!!current.hist && !loading");
+        timer.Restart();
+        loading=LoadFolder(root);
+        await Wait("shots.length===1021 && !!document.querySelector('.g-cell img')?.naturalWidth");
+        var warmMs=timer.ElapsedMilliseconds;
+        await loading;
+        await Wait("!!current.hist && !loading");
+        await Run("""
+            view('loupe');
+            window.timings=[];
+            (async()=>{
+              for(let i=0;i<15;i++) {
+                const t=performance.now();
+                navigate(1);
+                await document.querySelector('.pane img').decode();
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+                window.timings.push(Math.round(performance.now()-t));
+              }
+            })();
+            """);
+        await Wait("window.timings.length===15");
+        string samples=await Core.ExecuteScriptAsync("window.timings");
+        long peak=System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64;
+        File.WriteAllText(Path.Combine(dir,"benchmark.txt"),$"first={firstMs} warm={warmMs} pages={samples} hostPeak={peak}");
+        await Run("view('gallery');select(shots[0],{})");
         await Wait("all('.star-btn.on').length===3 && conflict(current)");
         await Run("action('memory-48');action('close')");
         await Task.Delay(200);
@@ -122,8 +186,9 @@ internal sealed partial class Studio
         await Wait("visible.length===4 && colors[0]==='#bb3344'");
         await Run("action('resetFilters');select(shots[0],{});");
         await Snap("wall");
-        await Run("document.querySelector('.g-cell').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('#ctxMenu [data-cmd=compare]').click();magnify(2)");
+        await Run("document.querySelector('.g-cell').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('#ctxMenu [data-cmd=compare]').click();action('actual')");
         await Wait("all('.pane').length===2 && all('.pane').every(el=>el.dataset.detail==='full'&&el.firstChild.naturalWidth>0)");
+        await Run("magnify(2)");
         await Snap("compare");
         await Run("action('promote');view('gallery');document.querySelector('.g-cell').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));");
         await Wait("mode==='loupe' && !!document.querySelector('.pane img')?.naturalWidth");
@@ -137,6 +202,9 @@ internal sealed partial class Studio
         await Wait("!!document.querySelector('.pane img')?.naturalWidth");
         await Run("window.originalDecode=Image.prototype.decode;Image.prototype.decode=async()=>{throw Error('decode')};magnify(3)");
         await Wait("document.querySelector('.pane').dataset.detail==='preview' && document.querySelector('.pane img').naturalWidth>0 && zoom===3");
+        await Wait("!!document.querySelector('.pane .preview-state')");
+        await Run("Image.prototype.decode=window.originalDecode;action('fit');action('actual')");
+        await Wait("document.querySelector('.pane').dataset.detail==='full' && !document.querySelector('.preview-state')");
         await Run("Image.prototype.decode=window.originalDecode;action('next');action('next');magnify(4)");
         await Wait("document.querySelector('.pane').dataset.detail==='full' && document.querySelector('.pane img').src.includes(shots[10].id)");
         await Wait("document.querySelector('.pane img').naturalWidth===6064 && !nearlyBlank(document.querySelector('.pane img'))");
