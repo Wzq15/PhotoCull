@@ -133,7 +133,10 @@ internal static class Catalog
                         {
                             var match = System.Text.RegularExpressions.Regex.Match(
                                 Encoding.Latin1.GetString(buf,0,n), @"xmp:Rating\s*(?:=\s*[""']|>)\s*(-?[0-5])\s*[""'<]");
-                            if(match.Success) Put(prefix+"Xmp",match.Groups[1].Value);
+                            if(match.Success) {
+                                if(Rating(match.Groups[1].Value) is int stars) Put(prefix+"Xmp",stars.ToString());
+                                else Put(prefix+"Error","内嵌 XMP 评分无效");
+                            }
                         }
                     } finally { System.Buffers.ArrayPool<byte>.Shared.Return(buf); }
                 }
@@ -145,7 +148,21 @@ internal static class Catalog
             try
             {
                 var field = Ratings(LoadSidecar(s.Sidecar)).SingleOrDefault();
-                Put("side", Rating(field is XAttribute a ? a.Value : (field as XElement)?.Value)?.ToString());
+                if(field!=null) {
+                    XNamespace rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+                    var owner=field.Parent;
+                    var value=field switch {
+                        XAttribute a => a.Value,
+                        XElement e when !e.HasElements => e.Value,
+                        _ => null
+                    };
+                    if(owner?.Name!=rdf+"Description" || owner.Parent?.Name!=rdf+"RDF"
+                        || owner.Attribute(rdf+"ID")!=null || owner.Attribute(rdf+"nodeID")!=null
+                        || !string.IsNullOrEmpty((string?)owner.Attribute(rdf+"about"))
+                        || Rating(value) is not int stars)
+                        Put("error","XMP 评分或归属无效");
+                    else Put("side",stars.ToString());
+                }
             }
             catch(Exception) { Put("error","XMP 不可读或有多个评分"); }
         }
