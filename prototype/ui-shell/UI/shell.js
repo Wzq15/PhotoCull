@@ -301,7 +301,6 @@ const DEMO_FOLDERS = [
 /* ==================== APPLICATION STATE ==================== */
 const DEFAULT_SETTINGS = {
   theme: 'dark',
-  cullMode: 'four',         // 'four' | 'pick'
   autoAdvance: true,
   wheelAction: 'zoom',      // 'zoom' | 'nav'
   zoomAnchor: 'cursor',     // 'cursor' | 'center'
@@ -396,19 +395,14 @@ function getCategory(catId) {
 }
 
 function isExportable(s) {
-  if (settings.cullMode === 'pick') {
-    return s.flag === 'pick' || Boolean(s.catId);
-  }
-  return s.flag === 'pick';
+  return Boolean(s.catId);
 }
 
 function getVisibleShots() {
   return shots.filter((s) => {
+    if (filterFlag === 'classified' && !s.catId) return false;
+    if (filterFlag === 'unclassified' && Boolean(s.catId)) return false;
     if (filterFlag === 'cameraStar' && getEffectiveStars(s, 'camera') <= 0) return false;
-    if (filterFlag === 'unrated' && s.flag !== 'unrated') return false;
-    if (filterFlag === 'pick' && s.flag !== 'pick') return false;
-    if (filterFlag === 'maybe' && s.flag !== 'maybe') return false;
-    if (filterFlag === 'reject' && s.flag !== 'reject') return false;
     if (filterFlag === 'conflict' && !hasStarConflict(s)) return false;
     if (filterCat && s.catId !== filterCat) return false;
     if (filterGroup && s.group !== filterGroup) return false;
@@ -461,7 +455,6 @@ function pulseButton(selector) {
 function pushUndo(shot) {
   undoStack.push({
     id: shot.id,
-    flag: shot.flag,
     localStars: shot.localStars,
     catId: shot.catId
   });
@@ -473,7 +466,6 @@ function doUndo() {
   if (!prev) return;
   const s = shots.find((x) => x.id === prev.id);
   if (s) {
-    s.flag = prev.flag;
     s.localStars = prev.localStars;
     s.catId = prev.catId;
     currentId = s.id;
@@ -496,22 +488,13 @@ function advanceIfNeeded(visible) {
   }
 }
 
-function setFlag(flag) {
+function clearCategory() {
   const visible = getVisibleShots();
   const s = getCurrentShot(visible);
-  if (!s) return;
+  if (!s || !s.catId) return;
   pushUndo(s);
-  s.flag = s.flag === flag ? 'unrated' : flag;
-  const map = {
-    pick: ['已标记：保留', 'var(--c-pick)'],
-    maybe: ['已标记：待定', 'var(--c-maybe)'],
-    reject: ['已标记：淘汰（不删原片）', 'var(--c-reject)'],
-    unrated: ['已清除标记', '']
-  };
-  const [label, col] = map[s.flag];
-  flashFeedback(label, col);
-  pulseButton(`.flag-btn.${flag}`);
-  if (s.flag !== 'unrated') advanceIfNeeded(visible);
+  s.catId = '';
+  flashFeedback('已取消分类');
   renderAll();
 }
 
@@ -538,8 +521,8 @@ function toggleCategory(catId) {
     flashFeedback('已移出分类：' + cat.name);
   } else {
     s.catId = catId;
-    if (settings.cullMode === 'pick') s.flag = 'pick';
     flashFeedback('已归入分类：' + cat.name, cat.color);
+    pulseButton(`.cat-bar-btn[data-assign-cat="${catId}"]`);
     advanceIfNeeded(visible);
   }
   renderAll();
@@ -619,7 +602,7 @@ function renderAll() {
   $('undoCount').textContent = String(undoStack.length);
 
   const exportCount = shots.filter(isExportable).length;
-  $('btnExport').textContent = `导出入选 (${exportCount})`;
+  $('btnExport').textContent = `导出已分类 (${exportCount})`;
 
   renderFilterStrip();
   renderSidebar(current);
@@ -635,24 +618,19 @@ function renderAll() {
 function renderFilterStrip() {
   const counts = {
     all: shots.length,
+    classified: shots.filter((s) => Boolean(s.catId)).length,
+    unclassified: shots.filter((s) => !s.catId).length,
     cameraStar: shots.filter((s) => getEffectiveStars(s, 'camera') > 0).length,
-    unrated: shots.filter((s) => s.flag === 'unrated').length,
-    pick: shots.filter((s) => s.flag === 'pick').length,
-    maybe: shots.filter((s) => s.flag === 'maybe').length,
-    reject: shots.filter((s) => s.flag === 'reject').length,
     conflict: shots.filter(hasStarConflict).length
   };
 
   const pills = [
     ['all', '全部', ''],
+    ['classified', '已分类', 'pick'],
+    ['unclassified', '未分类', 'unrated'],
     ['cameraStar', '机内标星', 'star'],
-    ['unrated', '未筛', 'unrated'],
-    ['pick', settings.cullMode === 'pick' ? '已入选' : '保留', 'pick']
+    ['conflict', '评分冲突', 'conflict']
   ];
-  if (settings.cullMode === 'four') {
-    pills.push(['maybe', '待定', 'maybe'], ['reject', '淘汰', 'reject']);
-  }
-  pills.push(['conflict', '评分冲突', 'conflict']);
 
   $('filterPills').innerHTML = pills.map(([k, label, dot]) => `
     <button type="button" class="pill-btn ${filterFlag === k ? 'active' : ''}" data-filter-flag="${k}">
@@ -662,16 +640,12 @@ function renderFilterStrip() {
     </button>
   `).join('');
 
-  const reviewed = shots.filter((s) => s.flag !== 'unrated' || Boolean(s.catId)).length;
-  const pct = shots.length ? Math.round((reviewed / shots.length) * 100) : 0;
-  $('progressLabel').textContent = `已处理 ${reviewed} / ${shots.length} (${pct}%)`;
+  const pct = shots.length ? Math.round((counts.classified / shots.length) * 100) : 0;
+  $('progressLabel').textContent = `已分类 ${counts.classified} / ${shots.length} (${pct}%)`;
   $('progressFill').style.width = pct + '%';
 }
 
 function renderSidebar(current) {
-  all('#cullModeSeg .seg-btn').forEach((b) =>
-    b.classList.toggle('active', b.dataset.cullmode === settings.cullMode)
-  );
 
   $('catList').innerHTML = cats.map((c, idx) => {
     const cnt = shots.filter((s) => s.catId === c.id).length;
@@ -800,7 +774,7 @@ function renderStage(visible, current) {
             const conf = hasStarConflict(s);
             const hasBlink = s.faces.some((f) => f.blink);
             return `
-              <div class="card ${s.id === current.id ? 'selected' : ''} ${s.flag === 'reject' ? 'is-reject' : ''}" data-shot-id="${s.id}">
+              <div class="card ${s.id === current.id ? 'selected' : ''}" data-shot-id="${s.id}">
                 <div class="card-img">
                   <img src="${s.dataUrl}" alt="${esc(s.name)}" draggable="false">
                   <div class="card-top-badges">
@@ -816,13 +790,12 @@ function renderStage(visible, current) {
                     </div>
                   </div>
                   <div class="card-hover-acts">
-                    <button type="button" class="hover-btn" data-quick-pick="${s.id}">保留</button>
                     <button type="button" class="hover-btn" data-quick-compare="${s.id}">对比</button>
                   </div>
                 </div>
                 ${cat ? `<div class="card-cat-bar" style="background:${cat.color}"></div>` : ''}
                 <div class="card-meta">
-                  <i class="dot ${s.flag}"></i>
+                  <i class="dot" style="background:${cat ? cat.color : 'var(--text-3)'}"></i>
                   <span class="truncate mono">${esc(s.name)}</span>
                   ${cat ? `<span class="mini-tag" style="border-color:${cat.color};color:${cat.color}">${esc(cat.name)}</span>` : ''}
                   <span class="card-stars">${st ? '★'.repeat(st) : ''}</span>
@@ -851,7 +824,7 @@ function renderStage(visible, current) {
           ${settings.showHud ? `
             <div class="loupe-hud">
               <div class="hud-title">
-                <i class="dot ${current.flag}"></i>
+                <i class="dot" style="background:${cat ? cat.color : 'var(--text-3)'}"></i>
                 <span>${esc(current.name)}</span>
                 <span class="tag-pill ${current.ambiguous ? 'warn' : ''}">${esc(current.pairType)}</span>
                 <span class="tag-pill ${current.decodeLevel === 'full' ? 'full' : current.decodeLevel === 'low' ? 'low' : ''}">${esc(current.decode)}</span>
@@ -871,6 +844,8 @@ function renderStage(visible, current) {
 
   // Compare Mode (2 panes with synchronized zoom/pan)
   const pinned = shots.find((s) => s.id === pinnedId) || visible[0];
+  const pinnedCat = getCategory(pinned.catId);
+  const currentCat = getCategory(current.catId);
   stage.innerHTML = `
     <div class="panes">
       <div class="pane primary-pane" id="paneLeft">
@@ -881,7 +856,7 @@ function renderStage(visible, current) {
           </div>
         </div>
         <div class="pane-cap">
-          <i class="dot ${pinned.flag}"></i>
+          <i class="dot" style="background:${pinnedCat ? pinnedCat.color : 'var(--text-3)'}"></i>
           <strong>锁定主图</strong>
           <span class="mono">${esc(pinned.name)}</span>
           <span class="tag-pill">${esc(pinned.decode)}</span>
@@ -895,7 +870,7 @@ function renderStage(visible, current) {
           </div>
         </div>
         <div class="pane-cap">
-          <i class="dot ${current.flag}"></i>
+          <i class="dot" style="background:${currentCat ? currentCat.color : 'var(--text-3)'}"></i>
           <strong>当前候选</strong>
           <span class="mono">${esc(current.name)}</span>
           <span class="tag-pill">${esc(current.decode)}</span>
@@ -954,22 +929,17 @@ function renderCullBar(current) {
     return;
   }
   const st = getEffectiveStars(current, 'all');
-  const cat = getCategory(current.catId);
   const showZoom = viewMode !== 'gallery';
 
   bar.innerHTML = `
     <div class="cull-group">
-      <button type="button" class="flag-btn pick ${current.flag === 'pick' ? 'on' : ''}" data-flag="pick">
-        <i class="dot pick"></i>${settings.cullMode === 'pick' ? '入选' : '保留'}
-      </button>
-      ${settings.cullMode === 'four' ? `
-        <button type="button" class="flag-btn maybe ${current.flag === 'maybe' ? 'on' : ''}" data-flag="maybe">
-          <i class="dot maybe"></i>待定
+      ${cats.map((c) => `
+        <button type="button" class="cat-bar-btn ${current.catId === c.id ? 'on' : ''}" style="--cat-color:${c.color}" data-assign-cat="${c.id}">
+          <i class="dot" style="background:${c.color}"></i>
+          <span>${esc(c.name)}</span>
         </button>
-        <button type="button" class="flag-btn reject ${current.flag === 'reject' ? 'on' : ''}" data-flag="reject">
-          <i class="dot reject"></i>淘汰
-        </button>
-      ` : ''}
+      `).join('')}
+      ${current.catId ? `<button type="button" class="btn xs" data-cmd="clearCat" title="移出当前分类">取消分类</button>` : ''}
       <div class="v-sep"></div>
       <div class="cull-group" aria-label="本地评级">
         ${[1, 2, 3, 4, 5].map((n) => `
@@ -977,11 +947,6 @@ function renderCullBar(current) {
         `).join('')}
         <button type="button" class="btn xs" data-star="0" title="清除本地评分">清星</button>
       </div>
-      <div class="v-sep"></div>
-      <button type="button" class="btn xs" id="btnQuickCat" title="打开分类列表">
-        ${cat ? `<i class="dot" style="background:${cat.color}"></i>` : ''}
-        <span>${cat ? esc(cat.name) : '未归类'}</span>
-      </button>
     </div>
 
     <div class="cull-group">
@@ -994,7 +959,7 @@ function renderCullBar(current) {
         <button type="button" class="btn xs ${zoom === 2.5 ? 'active' : ''}" data-zoom-set="2.5">1:1</button>
         <div class="v-sep"></div>
       ` : ''}
-      <button type="button" class="btn xs ${settings.autoAdvance ? 'active' : ''}" data-cmd="toggleAdvance" title="标记或归类后自动切下一张">
+      <button type="button" class="btn xs ${settings.autoAdvance ? 'active' : ''}" data-cmd="toggleAdvance" title="归类或评级后自动切下一张">
         自动下一张：${settings.autoAdvance ? '开' : '关'}
       </button>
     </div>
@@ -1013,7 +978,7 @@ function renderFilmstrip(visible, current) {
     const st = getEffectiveStars(s, 'all');
     const isPin = viewMode === 'compare' && s.id === pinnedId;
     return `
-      <div class="f-item ${s.id === current?.id ? 'selected' : ''} ${isPin ? 'pinned' : ''} ${s.flag === 'reject' ? 'is-reject' : ''}" data-film-id="${s.id}">
+      <div class="f-item ${s.id === current?.id ? 'selected' : ''} ${isPin ? 'pinned' : ''}" data-film-id="${s.id}">
         <img src="${s.dataUrl}" alt="${esc(s.name)}" draggable="false">
         ${st ? `<span class="f-badge">${st}★</span>` : ''}
         ${cat ? `<div class="f-bar" style="background:${cat.color}"></div>` : ''}
@@ -1104,7 +1069,7 @@ function renderStatusBar(visible, current) {
     `;
   }
   const idx = current ? visible.findIndex((s) => s.id === current.id) + 1 : 0;
-  $('statusStats').textContent = `${idx} / ${visible.length} 张 · 入选 ${shots.filter(isExportable).length} 组`;
+  $('statusStats').textContent = `${idx} / ${visible.length} 张 · 已分类 ${shots.filter(isExportable).length} 组`;
 }
 
 /* ==================== PAN & ZOOM INTERACTION ==================== */
@@ -1346,11 +1311,7 @@ function renderSettings() {
       control: `<div class="seg"><button type="button" class="seg-btn ${settings.theme === 'dark' ? 'active' : ''}" data-set="theme:dark">深色暗房</button><button type="button" class="seg-btn ${settings.theme === 'light' ? 'active' : ''}" data-set="theme:light">日间浅色</button></div>`
     },
     {
-      tab: 'general', title: '选片逻辑模式', desc: '完整四态适合严格筛片；仅选入选模式无需逐张标记淘汰',
-      control: `<div class="seg"><button type="button" class="seg-btn ${settings.cullMode === 'four' ? 'active' : ''}" data-set="cullMode:four">完整四态</button><button type="button" class="seg-btn ${settings.cullMode === 'pick' ? 'active' : ''}" data-set="cullMode:pick">仅选入选</button></div>`
-    },
-    {
-      tab: 'general', title: '标记 / 归类后自动下一张', desc: '单手连续键盘选片时自动推进焦点',
+      tab: 'general', title: '归类 / 评级后自动下一张', desc: '单手连续键盘选片时自动推进焦点',
       control: `<button type="button" class="switch ${settings.autoAdvance ? 'on' : ''}" data-toggle="autoAdvance"></button>`
     },
     {
@@ -1380,11 +1341,11 @@ function renderSettings() {
     },
     {
       tab: 'keys', title: '视图与浏览操作示例', desc: '最终版支持全部操作自定义键位',
-      control: `<span class="kbd">← / →</span> <span class="kbd">Enter</span> <span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">Space</span>`
+      control: `<span class="kbd">← / →</span> <span class="kbd">双击</span> <span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">Space</span>`
     },
     {
-      tab: 'keys', title: '筛选与撤销操作示例', desc: '保留 / 待定 / 淘汰 / 撤销',
-      control: `<span class="kbd">P</span> <span class="kbd">U</span> <span class="kbd">X</span> <span class="kbd">Ctrl+Z</span>`
+      tab: 'keys', title: '归类与撤销操作示例', desc: '取消分类 / 撤销上一步',
+      control: `<span class="kbd">D</span> <span class="kbd">Ctrl+Z</span>`
     },
     {
       tab: 'ai', title: 'RAW 预览优先策略', desc: '优先秒开内嵌预览，放大检查细节时按需完整解码',
@@ -1435,16 +1396,13 @@ function openContextMenu(x, y, shot) {
   menu.innerHTML = `
     <button type="button" class="btn" data-ctx="compare">以此图为主图并排对比</button>
     <div class="ctx-sep"></div>
-    <button type="button" class="btn" data-ctx="pick">标记为保留</button>
-    <button type="button" class="btn" data-ctx="maybe">标记为待定</button>
-    <button type="button" class="btn" data-ctx="reject">标记为淘汰（不删原片）</button>
-    <div class="ctx-sep"></div>
     ${cats.map((c) => `
       <button type="button" class="btn" data-ctx-cat="${c.id}">
         <i class="dot" style="background:${c.color}"></i>
-        <span>归入：${esc(c.name)}</span>
+        <span>${shot.catId === c.id ? '✓ ' : ''}归入：${esc(c.name)}</span>
       </button>
     `).join('')}
+    ${shot.catId ? `<div class="ctx-sep"></div><button type="button" class="btn" data-ctx="clearCat">取消分类</button>` : ''}
   `;
   menu.style.left = Math.min(x, window.innerWidth - 210) + 'px';
   menu.style.top = Math.min(y, window.innerHeight - 280) + 'px';
@@ -1461,9 +1419,8 @@ document.addEventListener('click', (e) => {
   if (ctxBtn) {
     const act = ctxBtn.dataset.ctx;
     closeContextMenu();
-    if (act === 'loupe') setView('loupe');
-    else if (act === 'compare') setView('compare');
-    else setFlag(act);
+    if (act === 'compare') setView('compare');
+    else if (act === 'clearCat') clearCategory();
     return;
   }
   const ctxCat = e.target.closest('[data-ctx-cat]');
@@ -1503,15 +1460,6 @@ document.addEventListener('click', (e) => {
     return;
   }
 
-  const cullModeBtn = e.target.closest('[data-cullmode]');
-  if (cullModeBtn) {
-    settings.cullMode = cullModeBtn.dataset.cullmode;
-    if (settings.cullMode === 'pick' && (filterFlag === 'maybe' || filterFlag === 'reject')) filterFlag = 'all';
-    renderAll();
-    toast(settings.cullMode === 'pick' ? '已切换为「仅选入选（免淘汰）」模式' : '已切换为「完整四态」模式');
-    return;
-  }
-
   const filterCatBtn = e.target.closest('[data-filter-cat]');
   if (filterCatBtn) {
     const cid = filterCatBtn.dataset.filterCat;
@@ -1544,12 +1492,6 @@ document.addEventListener('click', (e) => {
   if (groupBtn) {
     filterGroup = groupBtn.dataset.group;
     renderAll();
-    return;
-  }
-
-  const flagBtn = e.target.closest('[data-flag]');
-  if (flagBtn) {
-    setFlag(flagBtn.dataset.flag);
     return;
   }
 
@@ -1586,12 +1528,6 @@ document.addEventListener('click', (e) => {
     return;
   }
 
-  const quickPick = e.target.closest('[data-quick-pick]');
-  if (quickPick) {
-    currentId = quickPick.dataset.quickPick;
-    setFlag('pick');
-    return;
-  }
   const quickCompare = e.target.closest('[data-quick-compare]');
   if (quickCompare) {
     currentId = quickCompare.dataset.quickCompare;
@@ -1650,6 +1586,7 @@ document.addEventListener('click', (e) => {
     const cmd = cmdBtn.dataset.cmd;
     if (cmd === 'prev') stepPhoto(-1);
     else if (cmd === 'next') stepPhoto(1);
+    else if (cmd === 'clearCat') clearCategory();
     else if (cmd === 'toggleAi') { aiEnabled = !aiEnabled; renderAll(); toast(aiEnabled ? '已开启本地 AI 演示浮层' : '已关闭本地 AI'); }
     else if (cmd === 'toggleSync') { settings.syncCompare = !settings.syncCompare; renderAll(); }
     else if (cmd === 'swapCompare') { const tmp = pinnedId; pinnedId = currentId; currentId = tmp; renderAll(); }
@@ -1670,15 +1607,6 @@ document.addEventListener('click', (e) => {
       }
     }
     return;
-  }
-
-  if (e.target.closest('#btnQuickCat')) {
-    if (viewMode === 'loupe') {
-      settings.railExpanded = true;
-      renderAll();
-    } else {
-      openBatchCatModal();
-    }
   }
 });
 
@@ -1792,9 +1720,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'g') setView('gallery');
   else if (k === 'c') setView('compare');
   else if (k === 'f') toggleImmersive();
-  else if (k === 'p') setFlag('pick');
-  else if (k === 'u' && settings.cullMode === 'four') setFlag('maybe');
-  else if (k === 'x' && settings.cullMode === 'four') setFlag('reject');
+  else if (k === 'd') clearCategory();
   else if (k === 't') { settings.theme = settings.theme === 'dark' ? 'light' : 'dark'; renderAll(); }
   else if (e.key === ' ' && viewMode !== 'gallery') {
     e.preventDefault();

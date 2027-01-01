@@ -406,15 +406,14 @@ html, body {
   overflow-x: auto; z-index: 22;
 }
 .cull-group { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
-.flag-btn {
-  height: 27px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--border);
+.cat-bar-btn {
+  height: 27px; padding: 0 9px; border-radius: var(--r-sm); border: 1px solid var(--border);
   background: var(--bg-input); color: var(--text-2); font: 500 12px var(--font-sans); cursor: pointer;
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0;
+  transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
-.flag-btn:hover { color: var(--text-1); border-color: var(--border-hi); }
-.flag-btn.pick.on { background: rgba(63, 185, 80, 0.18); border-color: var(--c-pick); color: var(--c-pick); }
-.flag-btn.maybe.on { background: rgba(210, 153, 34, 0.18); border-color: var(--c-maybe); color: var(--c-maybe); }
-.flag-btn.reject.on { background: rgba(209, 86, 86, 0.18); border-color: var(--c-reject); color: var(--c-reject); }
+.cat-bar-btn:hover { color: var(--text-1); border-color: var(--border-hi); }
+.cat-bar-btn.on { background: var(--bg-active); border-color: var(--cat-color, var(--c-accent)); color: var(--text-1); font-weight: 600; }
 
 .star-btn {
   width: 22px; height: 26px; border: 0; background: transparent; color: var(--text-3);
