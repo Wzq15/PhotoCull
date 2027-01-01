@@ -21,6 +21,7 @@ for i in range(18):
     exif[0x4746] = 4
     exif[0x110] = 'PhotoCull test'
     picture.save(root / f'frame{i:02}.jpg', exif=exif)
+(root / 'frame03.jpg').write_bytes((root / 'frame02.jpg').read_bytes())
 for ext in ('png', 'tif', 'webp'):
     picture.save(root / ('plate.' + ext))
 (root / 'frame00.xmp').write_text(
@@ -41,3 +42,4 @@ tifffile.imwrite(root / 'frame00.dng', raw, photometric=32803, metadata=None,
                      (50721, '2i', 9, tuple(v for i in range(9) for v in (int(i%4==0), 1)), False)])
 for i in range(1000):
     (root / f'stress{i:04}.jpg').write_bytes((root / f'frame{i%18:02}.jpg').read_bytes())
+picture.resize((6064, 4040)).save(root / 'frame10.jpg', exif=exif)

@@ -151,6 +151,12 @@ internal sealed partial class Studio : Window
                     try { await Export(m); }
                     finally { busy=false; Send(new{type="idle"}); }
                     break;
+                case "analyze" when !busy:
+                    await Analyze();
+                    break;
+                case "stopAI":
+                    analysisJob?.Cancel();
+                    break;
                 case "memory":
                     Pictures.Limit=Math.Clamp(m.GetProperty("mb").GetInt32(),48,192);
                     break;

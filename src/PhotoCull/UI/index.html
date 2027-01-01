@@ -13,7 +13,7 @@
     <!-- Top Bar -->
     <header class="topbar">
       <div class="tb-left">
-        <button type="button" class="brand" id="btnBrandHome" title="返回瀑布流画廊" style="border:none;background:transparent;cursor:pointer;font-family:inherit;">
+        <button type="button" class="brand" id="btnBrandHome" title="返回画廊" style="border:none;background:transparent;cursor:pointer;font-family:inherit;">
           <span class="brand-icon"></span>
           <span>PhotoCull</span>
         </button>
@@ -54,29 +54,17 @@
       <!-- Left Navigator -->
       <aside class="sidebar" id="leftPanel">
         <div class="panel-sec">
-          <div class="sec-head">
-            <span>筛选</span>
-            <button class="btn" id="btnToggleCullMode" style="height:20px;padding:0 5px;font-size:10.5px;" title="切换「仅选入选（免淘汰）」或「四态筛选」"></button>
-          </div>
-          <div class="nav-list" id="filterList"></div>
-          <div class="prog-track">
-            <div class="prog-seg" id="pPick" style="background:var(--c-pick);"></div>
-            <div class="prog-seg" id="pMaybe" style="background:var(--c-maybe);"></div>
-            <div class="prog-seg" id="pReject" style="background:var(--c-reject);"></div>
-          </div>
-        </div>
-
-        <div class="panel-sec">
-          <div class="sec-head">
-            <span>分类目录</span>
-            <div style="display:flex;gap:2px;">
-              <button class="btn" id="btnAddCat" style="height:20px;padding:0 5px;font-size:11px;" title="新建单个目录">+ 新建</button>
-              <button class="btn" id="btnManageCats" style="height:20px;padding:0 5px;font-size:11px;" title="批量编辑或导入节目单">节目单</button>
-            </div>
-          </div>
+          <div class="sec-head"><span>自定义分类</span><button id="btnAddCat" class="btn">＋ 新建</button></div>
           <div class="nav-list" id="catList"></div>
         </div>
-
+        <div class="panel-sec">
+          <div class="sec-head"><span>颜色标记</span><button class="btn" data-cmd="colors">自定义</button></div>
+          <div class="tools" id="colorList"></div>
+        </div>
+        <div class="panel-sec">
+          <div class="sec-head"><span>AI 相似分组</span></div>
+          <div id="aiList"></div>
+        </div>
         <div class="panel-sec" style="flex:1;">
           <div class="sec-head">
             <span>星级来源</span>

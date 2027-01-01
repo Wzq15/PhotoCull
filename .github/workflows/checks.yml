@@ -42,6 +42,6 @@ jobs:
       - name: 保存 Windows 便携包
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: PhotoCull-0.1.0-win-x64
-          path: artifacts/PhotoCull/
+          name: PhotoCull-0.2.0-win-x64
+          path: artifacts/PhotoCull-0.2.0/
           if-no-files-found: error
