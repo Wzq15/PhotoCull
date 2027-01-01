@@ -29,7 +29,7 @@ const read=k=>JSON.parse(localStorage.getItem(k)||'null');
 let opt={...defaults,...read('options')};
 let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',current,anchor,pin;
 let origin='all',minStars=0,tag='',attr=false,full=false,loading=false,indexed=false,done=0,restore='',exporting=false;
-let zoom=1,cx=.5,cy=.5,toastTimer,refreshTimer,record='',section=0;
+let zoom=1,cx=.5,cy=.5,toastTimer,refreshTimer,record='',section=0,viewSeq=0;
 function notify(text){
  $('toast').textContent=text; cls('toast','show',true);
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>cls('toast','show',false),3000);
@@ -97,6 +97,7 @@ function navigate(step){
 function resetZoom(){zoom=1;cx=cy=.5}
 function view(next){
  if(!current&&next!=='gallery')return;
+ cancelUpgrades();
  if(next==='compare'){
   if(visible.length<2)return notify('请先打开至少两张照片');
   const group=selected.size>1?visible.filter(p=>selected.has(p)):[current,visible[(visible.indexOf(current)+1)%visible.length]];
@@ -120,7 +121,7 @@ function filterShots(){
 chrome.webview.addEventListener('message',({data:m})=>{
  switch(m.type){
  case 'reset':{
-  clearTimeout(refreshTimer);refreshTimer=null;folderKey='f'+m.key;
+  cancelUpgrades();clearTimeout(refreshTimer);refreshTimer=null;folderKey='f'+m.key;
   const old=read('v2:'+folderKey)||read(folderKey)||{};
   restore=old.current||'';cats=(old.cats||[]).slice(0,10);
   archive=old.archive||old.cats?.slice(10)||[];
@@ -363,7 +364,31 @@ function nearlyBlank(image){
  for(let i=0;i<data.length;i+=4)if(data[i]+data[i+1]+data[i+2]>18)lit++;
  return lit<3;
 }
-function upgrade(el,actual=false){
+function syncPreviewBadge(el){
+ if(!el||!el.isConnected)return;
+ const failed=el.dataset.detail==='preview';
+ let badge=el.querySelector('.preview-state');
+ if(failed){
+  if(!badge){
+   badge=document.createElement('div');
+   badge.className='preview-state';
+   badge.setAttribute('role','status');
+   badge.textContent='仅预览 · 高清未就绪';
+   badge.style.cssText='position:absolute;top:12px;right:12px;z-index:12;padding:4px 9px;border-radius:5px;font-size:12px;font-weight:500;color:#ffe6b3;background:#181818cc;border:1px solid #d2992288;pointer-events:none;white-space:nowrap';
+   el.append(badge);
+  }
+ }else if(badge){
+  badge.remove();
+ }
+}
+function cancelUpgrades(){
+ viewSeq++;
+ for(const el of all('.pane')){
+  if(el.pending){clearTimeout(el.pending);el.pending=null}
+  el.reqSeq=0;
+ }
+}
+function upgrade(el,actual=false,retry=false){
  if(!el||!el.isConnected)return;
  const preview=el.firstChild;
  const fitPixel=()=>{
@@ -374,24 +399,31 @@ function upgrade(el,actual=false){
   }
  };
  el.wantPixel=actual;
- if(el.dataset.detail){fitPixel();return}
+ if(el.dataset.detail==='full'){syncPreviewBadge(el);fitPixel();return}
+ if(el.dataset.detail==='preview'&&!retry){syncPreviewBadge(el);fitPixel();return}
+ if(retry&&el.dataset.detail==='preview')delete el.dataset.detail;
  if(!preview.naturalWidth||el.pending)return;
- const id=el.dataset.id;
+ const id=el.dataset.id,seq=++viewSeq;
+ el.reqSeq=seq;
  el.pending=setTimeout(async()=>{
-  if(!el.isConnected||zoom===1&&!el.wantPixel){el.pending=null;return}
+  el.pending=null;
+  if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||zoom===1&&!el.wantPixel)return;
   const high=new Image();
   high.draggable=false;
   high.src=img(byId.get(id),'full');
   try{
    await high.decode();
-   if(!el.isConnected||el.dataset.id!==id||zoom===1&&!el.wantPixel)return;
+   if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id||zoom===1&&!el.wantPixel)return;
    if(!high.naturalWidth||!high.naturalHeight||nearlyBlank(high)&&!nearlyBlank(preview))throw Error();
    el.replaceChild(high,preview);el.dataset.detail='full';
+   syncPreviewBadge(el);
   }catch{
-   if(!el.isConnected)return;
+   if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id)return;
    el.dataset.detail='preview';
+   syncPreviewBadge(el);
    notify('高清解码未成功，继续放大现有预览');
-  }finally{el.pending=null}
+  }
+  if(!el.isConnected||el.reqSeq!==seq||el.dataset.id!==id)return;
   fitPixel();transform();
  },90);
 }
@@ -399,8 +431,10 @@ function viewer(){
  const compare=mode==='compare';
  const panes=all('.pane');
  if(panes.length===(compare?2:1)&&panes.at(-1).dataset.id===current.id&&(!compare||panes[0].dataset.id===pin.id)){
+  panes.forEach(syncPreviewBadge);
   transform();return;
  }
+ cancelUpgrades();
  set('stageMain',`<div class="panes">${compare?pane(pin,'选定'):''}${pane(current,compare?'候选':'')}</div>
   ${compare?'':'<div class="loupe-hud" id="hud"></div>'}
   <button class="nav-btn prev" data-cmd="prev">‹</button><button class="nav-btn next" data-cmd="next">›</button>
@@ -648,7 +682,7 @@ function action(cmd,e={}){
  case 'actual':{
   if(zoom!==1)return magnify(1);
   const panes=all('.pane');
-  panes.forEach(el=>upgrade(el,el===panes.at(-1)));
+  panes.forEach(el=>upgrade(el,el===panes.at(-1),true));
   return;
  }
  case 'plus':case 'minus':return magnify(zoom+(cmd==='plus'?.25:-.25));
