@@ -1,0 +1,23 @@
+name: 选片场景或功能建议
+description: 讲讲拍完照片后，你在哪一步花的时间最多。
+title: "[建议] "
+body:
+  - type: textarea
+    id: situation
+    attributes:
+      label: 你平时怎么选片
+      placeholder: 例如，活动结束后两张卡各有 1500 张照片，RAW 和 JPEG 分开存放。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 希望 PhotoCull 怎么处理
+      description: 举个例子就好，也欢迎写下哪些文件必须保持原样。
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 相机与文件格式（选填）
+      description: 只需机型、格式与压缩模式。请勿提供设备序列号、定位信息或客户原片。

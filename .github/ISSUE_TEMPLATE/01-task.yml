@@ -1,0 +1,28 @@
+name: 开发或测试任务
+description: 认领路线图中的工作，或提出一项可以独立完成的改动。
+title: "[任务] "
+body:
+  - type: input
+    id: area
+    attributes:
+      label: 对应功能或文档
+      placeholder: 例如，清单 05、06 或路线图任务 B
+  - type: textarea
+    id: scope
+    attributes:
+      label: 准备做什么
+      description: 写出要交付的内容、涉及的文件，以及需要同其他人协调的地方。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 如何确认完成
+      description: 给出一组输入、操作和可观察的结果。文件名请用虚构示例。
+    validations:
+      required: true
+  - type: input
+    id: handoff
+    attributes:
+      label: 已有工作或接手计划
+      placeholder: 可以填写相关 PR、分支，或说明你愿意负责哪一部分

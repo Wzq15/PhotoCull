@@ -24,6 +24,8 @@ Windows 版稳定后，再考虑 Android 和原生鸿蒙版。
 
 ## 一起做 PhotoCull
 
-你平时选片最费时间的是哪一步？欢迎[开个 Issue](https://github.com/Wzq15/PhotoCull/issues/new) 聊聊。如果涉及 RAW 兼容性，写明相机型号和压缩模式就很有帮助，请别上传私人照片或客户原片。
+你平时选片最费时间的是哪一步？欢迎[开个 Issue](https://github.com/Wzq15/PhotoCull/issues/new/choose) 聊聊。如果涉及 RAW 兼容性，写明相机型号和压缩模式就很有帮助，请别上传私人照片或客户原片。
 
-想参与开发或测试，可以先看看[已有的讨论](https://github.com/Wzq15/PhotoCull/issues)。文档和测试方案也欢迎直接提 Pull Request。
+想一起做的话，可以从[路线图](ROADMAP.md)里挑件小事，或看看[已有的讨论](https://github.com/Wzq15/PhotoCull/issues)。[参与指南](CONTRIBUTING.md)里写了怎么分工、用反重力里的 Gemini 接手任务，以及怎么提交修改。
+
+[架构草案](ARCHITECTURE.md) · [选片验收样例](tests/选片验收.md) · [AI 协作约定](AGENTS.md)
