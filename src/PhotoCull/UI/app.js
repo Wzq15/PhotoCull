@@ -71,7 +71,18 @@ const autoColors=[...initialColors,'#50bfca','#e386a8','#abc157','#aa917d','#919
 const colorForCat=i=>catColors[i]||autoColors[i%autoColors.length];
 const painted=p=>{const idx=cats.indexOf(p.cat);return idx>=0?colorForCat(idx):colors[p.color]};
 const dot=color=>`<i class="dot" style="background:${/^#[\da-f]{6}$/i.test(color)?color:'transparent'}"></i>`;
-const catBtn=(p,i)=>`<button type="button" class="btn ${p.cat===cats[i]?'active':''}" data-cmd="cat-${i}">${dot(colorForCat(i))} ${esc(cats[i])}</button>`;
+const sortLabels={name:'按名称',date:'按拍摄时间',high:'按分值（高→低）',low:'按分值（低→高）',stars:'按星级',size:'按文件体积'};
+const ctxHead=(title,sub='')=>`<div class="ctx-title"><span>${esc(title)}</span>${sub?`<span class="ctx-sub">${esc(sub)}</span>`:''}</div>`;
+const ctxGrp=label=>`<div class="ctx-grp-lbl">${esc(label)}</div>`;
+const ctxSep='<div class="ctx-sep"></div>';
+function ctxRow(cmd,label,{icon='',dotCol='',key='',count='',active:on=false,danger=false}={}){
+ const lead=dotCol?dot(dotCol):icon?`<span class="ctx-ic">${ic(icon)}</span>`:'';
+ const tail=(count!==''?`<span class="ctx-k">${esc(count)}</span>`:'')+
+  (key?`<span class="ctx-k">${esc(key)}</span>`:'')+
+  (on?`<span class="ctx-chk">${ic('check','ic-xs')}</span>`:'');
+ return `<button type="button" class="btn ${on?'active':''} ${danger?'danger':''}" data-cmd="${cmd}"><span class="ctx-l">${lead}<span>${esc(label)}</span></span>${tail?`<span class="ctx-r">${tail}</span>`:''}</button>`;
+}
+const catBtn=(p,i,key='')=>ctxRow('cat-'+i,cats[i],{dotCol:colorForCat(i),key,active:p.cat===cats[i]});
 const eyeText=e=>!e?'':e.suspects.length?'疑似闭眼 '+e.suspects.length+' 人':!e.checkedFaces?'无法判断':e.uncertain?'部分无法判断':'未见明显闭眼';
 let tint=null,analysis=null,topThree=false,group='',legacy=[],archive=[],editIndex=-1;
 const sources={primary:'主文件 EXIF',primaryXmp:'主文件 XMP',partner:'JPEG EXIF',partnerXmp:'JPEG XMP',side:'同名 XMP',stars:'本地改星'};
@@ -95,7 +106,7 @@ let opt={...defaults,...read('options')};
 let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',current,anchor,pin;
 let origin='all',minStars=0,tag='',attr=false,full=false,loading=false,indexed=false,done=0,restore='',exporting=false;
 let zoom=1,cx=.5,cy=.5,pinZoom=1,pinCx=.5,pinCy=.5,activeSlot='cand',toastTimer,hudTimer,refreshTimer,record='',section=0,viewSeq=0;
-let pendingHeroOpen=null,pendingStepDir=0;
+let pendingHeroOpen=null,pendingStepDir=0,activeMenuBtn=null;
 
 function notify(text){
  $('toast').onclick=null;$('toast').textContent=text; cls('toast','show',true);
@@ -577,6 +588,7 @@ function sidebar(){
 function status(){
  $('fileCount').textContent=shots.length?shots.length+' 张':'';
  $('sortBy').value=order;
+ if($('sortLabel'))$('sortLabel').textContent=sortLabels[order]||'按名称';
  cls('btnSortDir','flipped',sortDir<0);
  cls('groupToggle','active',burst);
  cls('btnToggleLeft','active',!$('leftPanel').classList.contains('collapsed'));
@@ -901,16 +913,26 @@ function categoryPopup(){
  if(!current)return;
  const button=document.querySelector('.categoryBtn');
  const box=button.getBoundingClientRect();
- showMenu(cats.map((_,i)=>catBtn(current,i)).join('')+
-  btn('clear','取消分类')+btn('addCat','新建分类',false,'plus'),box.right,box.top,true);
+ const keys=catKeys();
+ showMenu(ctxHead('归入分类',cats.length?cats.length+' 类':'未创建')+
+  (cats.length?cats.map((_,i)=>catBtn(current,i,i<10?keys[i]:'')).join(''):'<div class="ctx-grp-lbl">暂未创建分类</div>')+
+  ctxSep+
+  ctxRow('clear','取消分类',{icon:'x',key:keyFor('clear')})+
+  ctxRow('addCat','新建分类…',{icon:'plus'}),box.right,box.top,true,button);
 }
-function showMenu(html,x,y,above=false){
- const menu=$('ctxMenu');
+function closeMenu(){
+ cls('ctxMenu','open',false);
+ if(activeMenuBtn){activeMenuBtn.classList.remove('menu-open');activeMenuBtn=null}
+}
+function showMenu(html,x,y,above=false,triggerEl=null){
+ closeMenu();
+ const m=$('ctxMenu');
  set('ctxMenu',html);cls('ctxMenu','open',true);
- const left=clamp(above?x-menu.offsetWidth:x,8,innerWidth-menu.offsetWidth-8);
- const top=clamp(above?y-menu.offsetHeight-6:y,8,innerHeight-menu.offsetHeight-8);
- menu.style.transformOrigin=`${clamp(x-left,0,menu.offsetWidth)}px ${clamp(y-top,0,menu.offsetHeight)}px`;
- menu.style.left=left+'px';menu.style.top=top+'px';
+ if(triggerEl){activeMenuBtn=triggerEl;triggerEl.classList.add('menu-open')}
+ const left=clamp(above?x-m.offsetWidth:x,8,innerWidth-m.offsetWidth-8);
+ const top=clamp(above?y-m.offsetHeight-6:y,8,innerHeight-m.offsetHeight-8);
+ m.style.transformOrigin=`${clamp(x-left,0,m.offsetWidth)}px ${clamp(y-top,0,m.offsetHeight)}px`;
+ m.style.left=left+'px';m.style.top=top+'px';
 }
 function pane(p,title,slot){
  return `<div class="pane ${mode==='compare'&&!opt.sync&&activeSlot===slot?'active-slot':''}" data-id="${p.id}" data-slot="${slot}">${photo(p,'view')}${title?`<div class="caption">${title}　${esc(p.name)}${p.q?' · '+p.q.score:''}</div>`:''}</div>`;
@@ -1245,14 +1267,17 @@ function exportDialog(){
   ['旧版入选记录',legacy]
  ].filter(([,items])=>items.length);
  if(!scopes.length)return notify('请先选择或保留照片');
- dialog('导出原片',`<select id="scope" class="cat-select">${scopes.map(([label,items],i)=>`<option value="${i}">${label} · ${items.length} 组</option>`).join('')}</select>
+ dialog('导出原片',`<select id="scope" class="sr-select">${scopes.map(([label,items],i)=>`<option value="${i}">${label} · ${items.length} 组</option>`).join('')}</select>
+  <button type="button" class="btn dropdown-trigger" id="btnScopeMenu" data-cmd="scopeMenu"><span class="ctx-l">${ic('layers','ic-sm')}<span id="scopeLabel">${esc(scopes[0][0])} · ${scopes[0][1].length} 组</span></span>${ic('chevDown','ic-xs')}</button>
   <p>选定目标目录后，将按分类自动建立子文件夹，未分类的照片放在目标根目录。重名文件整组跳过。</p>
   <div class="export-preview" id="exportPreview"></div>
   <label><input id="move" type="checkbox"> 同盘移动原片和已有 XMP（会移出源目录）</label>
   <label><input id="xmp" type="checkbox" ${opt.xmp?'checked':''}> 复制时将本地改星写入目标 XMP</label>`,'transfer','选择目标文件夹…');
  $('scope').scopes=scopes;
  const renderPreview=()=>{
-  const folders=exportFolders(),items=scopes[+$('scope').value][1];
+  const idx=+$('scope').value;
+  if($('scopeLabel')&&scopes[idx])$('scopeLabel').textContent=`${scopes[idx][0]} · ${scopes[idx][1].length} 组`;
+  const folders=exportFolders(),items=scopes[idx][1];
   const counts=new Map();
   for(const p of items){
    const dir=folders.get(p.cat)||'（目标根目录）';
@@ -1436,27 +1461,93 @@ function fold(id,hide){
 }
 function menu(i,el){
  const groups=i===4?groupItems().length:0;
+ const fCount=folderShots().length;
+ const leftOpen=!$('leftPanel').classList.contains('collapsed');
+ const rightOpen=!$('rightPanel').classList.contains('collapsed');
+ const sep=null;
  const choices=[
-  [['open','打开文件夹'],['toggleSubfolders',subfoldersOn?'关闭子文件夹扫描':'包含子文件夹扫描'],['export','导出…']],
-  [['undo','撤销'],['selectAll','全选当前结果'],['batchCats','批量编辑分类…'],['resetFilters','清除筛选']],
-  [['gallery','画廊'],['layout-waterfall','现代瀑布流 (E)'],['layout-grid','高效网格 (C)'],['loupe','查看大图'],['compare','并排对比'],['survey','多图筛选 (N)'],['left','左侧栏'],['right','参数面板'],['panels','同时切换侧栏'],['film','胶片条'],['hud','参数浮层'],['light','关灯模式 (L)'],['full','全屏'],['theme','切换主题']],
-  [['loupe','打开大图'],['compare','对比'],['survey','多图筛选'],['pick','标记保留'],['reject','标记淘汰'],['addCat','新建分类'],['clear','取消分类'],['rate0','清星']],
-  !opt.ai?[['settings','本地分析已关闭 · 设置']]:job?[['pauseAI',job.paused?'继续':'暂停'],['stopAI','停止']]:
-   [...(folderFilter?[['analyzeFolder','快速分组 · 当前目录 ('+folderShots().length+' 张)']]:[]),
-    ['analyze','快速分组 · 全部 ('+shots.length+' 张)'],['analyzeSelected','快速分组 · 所选'],
-    ['score','精细评分 · 所选 '+selected.size+' 张'],
-    ...(folderFilter?[['scoreFolder','评分 · 当前目录 ('+folderShots().length+' 张)']]:[]),
-    ...(groups?[['scoreGroup','整组评分 · '+groups+' 张']]:[]),['scoreFiltered','评分 · 筛选结果 '+visible.length+' 张'],
-    ['scoreAll','评分 · 全部 '+shots.length+' 张'],
-    ['eyes','闭眼检查 · 所选'],
-    ...(folderFilter?[['eyeFolder','闭眼检查 · 当前目录 ('+folderShots().length+' 张)']]:[]),
-    ['eyeAll','闭眼检查 · 全部'],
-    ['clearGroups','清除分组'],['clearScores','清除本次评分'],['clearEyes','清除本次闭眼结果']],
-  [['filter','属性筛选条'],['colors','自定义色标'],['settings','设置…']],
-  [['updates','版本与更新'],['shortcuts','快捷键']]
+  [
+   ['open','打开文件夹…',{icon:'folder',key:keyFor('open')}],
+   ['toggleSubfolders','包含子文件夹扫描',{icon:'layers',active:subfoldersOn}],
+   sep,
+   ['export','导出原片…',{icon:'download'}]
+  ],
+  [
+   ['undo','撤销上一步',{icon:'history',key:keyFor('undo')}],
+   ['selectAll','全选当前结果',{icon:'check',count:visible.length?visible.length+' 张':''}],
+   sep,
+   ['batchCats','批量编辑分类目录…',{icon:'tag'}],
+   ['resetFilters','清除全部筛选',{icon:'sliders'}]
+  ],
+  [
+   ['gallery','画廊',{icon:'gridSm',key:keyFor('gallery'),active:mode==='gallery'}],
+   ['loupe','查看大图',{icon:'image',key:keyFor('loupe'),active:mode==='loupe'}],
+   ['compare','并排对比',{icon:'swap',key:keyFor('compare'),active:mode==='compare'}],
+   ['survey','多图筛选',{icon:'layers',key:keyFor('survey'),active:mode==='survey'}],
+   sep,
+   ['layout-waterfall','现代瀑布流 (E)',{icon:'image',active:opt.layout==='waterfall'}],
+   ['layout-grid','高效网格 (C)',{icon:'gridSm',active:opt.layout==='grid'}],
+   sep,
+   ['left','左侧栏',{icon:'folder',active:leftOpen}],
+   ['right','参数面板',{icon:'info',active:rightOpen}],
+   ['panels','同时切换侧栏',{icon:'sliders',key:keyFor('panels')}],
+   ['film','胶片条',{icon:'film',key:keyFor('film'),active:opt.film}],
+   ['hud','参数浮层',{icon:'aperture',key:keyFor('hud'),active:opt.hud}],
+   sep,
+   ['light','关灯模式',{icon:'eye',key:keyFor('light'),active:darkness>0}],
+   ['full','全屏沉浸',{icon:'scan',key:keyFor('full'),active:full}],
+   ['theme',opt.theme==='dark'?'切换日间模式':'切换深色暗房',{icon:'palette',key:keyFor('theme')}]
+  ],
+  [
+   ['loupe','打开大图',{icon:'image',key:keyFor('loupe')}],
+   ['compare','并排对比',{icon:'swap',key:keyFor('compare')}],
+   ['survey','多图筛选',{icon:'layers',key:keyFor('survey')}],
+   sep,
+   ['pick','标记保留',{icon:'flag',key:keyFor('pick'),active:current?.mark==='pick'}],
+   ['reject','标记淘汰',{icon:'reject',key:keyFor('reject'),active:current?.mark==='reject'}],
+   ['rate0','清除星级',{icon:'star'}],
+   sep,
+   ['addCat','新建分类…',{icon:'plus'}],
+   ['clear','取消分类',{icon:'x',key:keyFor('clear')}]
+  ],
+  !opt.ai?[
+   ['settings','本地分析已关闭 · 前往设置',{icon:'cpu'}]
+  ]:job?[
+   ['pauseAI',job.paused?'继续当前分析':'暂停当前分析',{icon:'cpu'}],
+   ['stopAI','停止分析任务',{icon:'x',danger:true}]
+  ]:[
+   ...(folderFilter?[['analyzeFolder','快速分组 · 当前目录',{icon:'layers',count:fCount+' 张'}]]:[]),
+   ['analyze','快速分组 · 全部',{icon:'layers',count:shots.length+' 张'}],
+   ['analyzeSelected','快速分组 · 所选',{icon:'layers',count:selected.size+' 张'}],
+   sep,
+   ['score','精细评分 · 所选',{icon:'gauge',count:selected.size+' 张'}],
+   ...(folderFilter?[['scoreFolder','评分 · 当前目录',{icon:'gauge',count:fCount+' 张'}]]:[]),
+   ...(groups?[['scoreGroup','整组评分',{icon:'gauge',count:groups+' 张'}]]:[]),
+   ['scoreFiltered','评分 · 筛选结果',{icon:'gauge',count:visible.length+' 张'}],
+   ['scoreAll','评分 · 全部',{icon:'gauge',count:shots.length+' 张'}],
+   sep,
+   ['eyes','闭眼检查 · 所选',{icon:'eye',count:selected.size+' 张'}],
+   ...(folderFilter?[['eyeFolder','闭眼检查 · 当前目录',{icon:'eye',count:fCount+' 张'}]]:[]),
+   ['eyeAll','闭眼检查 · 全部',{icon:'eye',count:shots.length+' 张'}],
+   sep,
+   ['clearGroups','清除分组',{icon:'x'}],
+   ['clearScores','清除本次评分',{icon:'x'}],
+   ['clearEyes','清除本次闭眼结果',{icon:'x'}]
+  ],
+  [
+   ['filter','属性筛选条',{icon:'sliders',key:keyFor('filter'),active:attr}],
+   ['colors','自定义颜色标记…',{icon:'palette'}],
+   sep,
+   ['settings','偏好设置…',{icon:'cpu',key:keyFor('settings')}]
+  ],
+  [
+   ['updates','版本与更新',{icon:'download'}],
+   ['shortcuts','快捷键一览',{icon:'keyboard'}]
+  ]
  ];
+ const html=choices[i].map(item=>item?ctxRow(item[0],item[1],item[2]):ctxSep).join('');
  const box=el.getBoundingClientRect();
- showMenu(choices[i].map(([cmd,text])=>btn(cmd,text)).join(''),box.left,box.bottom+2);
+ showMenu(html,box.left,box.bottom+4,false,el);
 }
 let darkness=0;
 function action(cmd,e={}){
@@ -1470,6 +1561,19 @@ function action(cmd,e={}){
  if(cmd.startsWith('layout-')){opt.layout=cmd.slice(7);save();if(active('settingsBg'))settings();render(true);settleStage();pulseAction(opt.layout==='waterfall'?'image':'gridSm',opt.layout==='waterfall'?'现代瀑布流':'高效网格');return}
  if(cmd==='layout'){opt.layout=opt.layout==='grid'?'waterfall':'grid';save();render(true);settleStage();pulseAction(opt.layout==='waterfall'?'image':'gridSm',opt.layout==='waterfall'?'现代瀑布流':'高效网格');return}
  if(cmd==='sortDir'){sortDir=-sortDir;groupSortOverride=true;render(true);settleStage();pulseAction('swap',sortDir>0?'默认方向':'反向排序');return}
+ if(cmd.startsWith('setSort-')){
+  order=cmd.slice(8);sortDir=1;groupSortOverride=true;
+  if(!group)burst=false;
+  render(true);settleStage();
+  pulseAction('sliders',sortLabels[order]||'已更新排序');
+  return;
+ }
+ if(cmd.startsWith('setScope-')){
+  const idx=cmd.slice(9);
+  if($('scope')){$('scope').value=idx;$('scope').onchange?.()}
+  return;
+ }
+ if(cmd==='tagClear'){tag='';render(true);settleStage();return}
  if(cmd.startsWith('format-')){formatFilter=cmd.slice(7);render(true);settleStage();return}
  if(cmd==='bandClear'){band='';render(true);settleStage();return}
  if(cmd.startsWith('folder-')){folderFilter=cmd.slice(7);render(true);settleStage();return}
@@ -1526,19 +1630,62 @@ function action(cmd,e={}){
   if(!indexed||exporting)return;
   subfoldersOn=!subfoldersOn;
   return send('toggleSubfolders',{enabled:subfoldersOn});
+ case 'sortMenu':{
+  const el=e.target.closest('button')||$('btnSortMenu');
+  const r=el.getBoundingClientRect();
+  const opts=[
+   ['name','按名称','fileText'],
+   ['date','按拍摄时间','history'],
+   ...(opt.ai?[['high','按分值（高→低）','gauge'],['low','按分值（低→高）','gauge']]:[]),
+   ['stars','按星级','star'],
+   ['size','按文件体积','hardDrive']
+  ];
+  showMenu(ctxHead('排序方式',sortDir>0?'默认方向':'反向')+
+   opts.map(([k,l,icon])=>ctxRow('setSort-'+k,l,{icon,active:order===k})).join('')+
+   ctxSep+
+   ctxRow('sortDir',sortDir>0?'切换为反向排序':'切换为默认顺序',{icon:'swap'}),r.left,r.bottom+4,false,el);
+  return;
+ }
+ case 'scopeMenu':{
+  const el=e.target.closest('button')||$('btnScopeMenu');
+  const scope=$('scope');if(!el||!scope?.scopes)return;
+  const r=el.getBoundingClientRect(),cur=+scope.value;
+  showMenu(ctxHead('选择导出范围')+
+   scope.scopes.map(([label,items],i)=>ctxRow('setScope-'+i,label,{icon:'layers',count:items.length+' 组',active:cur===i})).join(''),
+   r.left,r.bottom+4,false,el);
+  return;
+ }
  case 'quickCat':{
-  const r=e.target.closest('button').getBoundingClientRect();
-  showMenu(btn('resetFilters','全部分类',!tag)+cats.map((n,i)=>`<button type="button" class="btn ${tag===n?'active':''}" data-cmd="tag-${i}">${dot(colorForCat(i))} ${esc(n)}</button>`).join(''),r.left,r.bottom+4);
+  const el=e.target.closest('button');
+  const r=el.getBoundingClientRect();
+  const cc=new Map();for(const p of shots)cc.set(p.cat,(cc.get(p.cat)||0)+1);
+  showMenu(ctxHead('按分类筛选',cats.length?cats.length+' 类':'')+
+   ctxRow('tagClear','全部分类',{icon:'tag',count:shots.length,active:!tag})+
+   (cats.length?ctxSep+cats.map((n,i)=>ctxRow('tag-'+i,n,{dotCol:colorForCat(i),count:cc.get(n)||0,active:tag===n})).join(''):''),
+   r.left,r.bottom+4,false,el);
   return;
  }
  case 'quickStar':{
-  const r=e.target.closest('button').getBoundingClientRect();
-  showMenu([0,5,4,3,2,1].map(n=>btn('min-'+n,n?n+' 星以上':'星级不限',minStars===n&&exact<0,n?'star':'')).join(''),r.left,r.bottom+4);
+  const el=e.target.closest('button');
+  const r=el.getBoundingClientRect();
+  const zeroN=shots.filter(p=>!Number(rating(p,'all')||0)).length;
+  showMenu(ctxHead('按星级筛选')+
+   ctxRow('min-0','星级不限',{icon:'star',count:shots.length,active:minStars===0&&exact<0})+
+   ctxSep+
+   [5,4,3,2,1].map(n=>ctxRow('min-'+n,n+' 星及以上',{icon:'star',count:shots.filter(p=>Number(rating(p,'all')||0)>=n).length,active:minStars===n&&exact<0})).join('')+
+   ctxSep+
+   ctxRow('exact-0','仅看未标星',{icon:'x',count:zeroN,active:exact===0}),
+   r.left,r.bottom+4,false,el);
   return;
  }
  case 'quickBand':{
-  const r=e.target.closest('button').getBoundingClientRect();
-  showMenu(btn('resetFilters','评分不限',!band)+Object.entries(bands).map(([k,l])=>btn('band-'+k,l,band===k)).join(''),r.left,r.bottom+4);
+  const el=e.target.closest('button');
+  const r=el.getBoundingClientRect();
+  showMenu(ctxHead('按技术分筛选')+
+   ctxRow('bandClear','评分不限',{icon:'gauge',count:shots.length,active:!band})+
+   ctxSep+
+   Object.entries(bands).map(([k,l])=>ctxRow('band-'+k,l,{icon:'gauge',count:shots.filter(p=>level(p)===k).length,active:band===k})).join(''),
+   r.left,r.bottom+4,false,el);
   return;
  }
  case 'pick':return batch({mark:[...selected].every(p=>p.mark==='pick')?'':'pick'},opt.advance||e.shiftKey);
@@ -1692,8 +1839,11 @@ document.onclick=e=>{
   }
   return render(true);
  }
- cls('ctxMenu','open',false);
+ const clickedTrigger=e.target.closest('button');
+ const sameTrigger=active('ctxMenu')&&activeMenuBtn&&clickedTrigger===activeMenuBtn;
+ closeMenu();
  const cmd=e.target.closest('[data-cmd]')?.dataset.cmd;
+ if(sameTrigger&&cmd)return;
  if(cmd)return action(cmd,e);
  if(['modalBg','settingsBg'].includes(e.target.id))return action('close');
  const el=e.target.closest('[data-id]');
@@ -1715,14 +1865,22 @@ document.oncontextmenu=e=>{
  const p=byId.get(el.dataset.id);
  if(!p)return;
  if(!selected.has(p)){if(p===pin&&mode==='compare')pin=current;focusShot(p);render()}
- showMenu(`<div class="ctx-title"><span>${esc(p.name)}</span><span>${p.q?p.q.score+' 分':''}</span></div>`+
-  btn('loupe','打开大图')+btn('compare','对比模式')+btn('survey','多图筛选')+
-  '<div class="ctx-sep"></div>'+
-  btn('pick',p.mark==='pick'?'取消保留':'标记保留',p.mark==='pick','flag')+btn('reject',p.mark==='reject'?'取消淘汰':'标记淘汰',p.mark==='reject','reject')+
-  (opt.ai?'<div class="ctx-sep"></div>'+btn('score','精细评分 · '+selected.size,false,'gauge')+(groupItems().length?btn('scoreGroup','整组评分 · '+groupItems().length,false,'layers'):'')+btn('eyes','检查所选照片闭眼',false,'eye'):'')+
+ const keys=catKeys();
+ showMenu(ctxHead(p.name,p.q?p.q.score+' 分':fileSize(p))+
+  ctxRow('loupe','打开大图',{icon:'image',key:keyFor('loupe')})+
+  ctxRow('compare','并排对比',{icon:'swap',key:keyFor('compare')})+
+  ctxRow('survey','多图筛选',{icon:'layers',key:keyFor('survey')})+
+  ctxSep+
+  ctxRow('pick',p.mark==='pick'?'取消保留':'标记保留',{icon:'flag',key:keyFor('pick'),active:p.mark==='pick'})+
+  ctxRow('reject',p.mark==='reject'?'取消淘汰':'标记淘汰',{icon:'reject',key:keyFor('reject'),active:p.mark==='reject'})+
+  (opt.ai?ctxSep+ctxRow('score','精细评分',{icon:'gauge',count:selected.size+' 张'})+
+   (groupItems().length?ctxRow('scoreGroup','整组评分',{icon:'layers',count:groupItems().length+' 张'}):'')+
+   ctxRow('eyes','检查所选闭眼',{icon:'eye',count:selected.size+' 张'}):'')+
   (opt.marks?'<div class="tools">'+colorButtons()+'</div>':'')+
-  '<div class="ctx-sep"></div>'+
-  cats.map((c,i)=>catBtn(p,i)).join('')+btn('clear','取消分类')+btn('addCat','新建分类',false,'plus'),e.clientX,e.clientY);
+  ctxSep+
+  (cats.length?ctxGrp('归入分类')+cats.map((_,i)=>catBtn(p,i,i<10?keys[i]:'')).join(''):'')+
+  ctxRow('clear','取消分类',{icon:'x',key:keyFor('clear')})+
+  ctxRow('addCat','新建分类…',{icon:'plus'}),e.clientX,e.clientY);
 };
 document.oninput=e=>{
  const t=e.target;
@@ -1734,7 +1892,7 @@ document.onkeydown=e=>{
  if(e.key==='Enter'&&active('modalBg')&&$('nameInput')&&!e.isComposing){e.preventDefault();return commitCategory()}
  if(e.key==='Escape'){
   if(record){record='';return settings()}
-  if(active('ctxMenu'))return cls('ctxMenu','open',false);
+  if(active('ctxMenu'))return closeMenu();
   if(active('modalBg')||active('settingsBg'))return action('close');
   if(full)return action('full');
   const curZ=mode==='compare'&&!opt.sync&&activeSlot==='pin'?pinZoom:zoom;

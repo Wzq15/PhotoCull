@@ -64,7 +64,7 @@
           <span>相似分组</span>
         </button>
         <div class="sort-group" title="照片排序方式与升降序">
-          <select id="sortBy" aria-label="照片排序">
+          <select id="sortBy" class="sr-select" aria-label="照片排序">
             <option value="name">按名称</option>
             <option value="date">按拍摄时间</option>
             <option value="high">按分值（高→低）</option>
@@ -72,6 +72,10 @@
             <option value="stars">按星级</option>
             <option value="size">按文件体积</option>
           </select>
+          <button type="button" class="btn sort-trigger" id="btnSortMenu" data-cmd="sortMenu" title="选择排序方式">
+            <span id="sortLabel">按名称</span>
+            <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
           <button type="button" class="btn icon sort-dir" id="btnSortDir" data-cmd="sortDir" title="切换正序 / 倒序">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><polyline points="19 12 12 19 5 12"/></svg>
           </button>

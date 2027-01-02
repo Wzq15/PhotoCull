@@ -429,7 +429,20 @@ internal sealed partial class Studio
         await Run("action('fold-exposureInfo');action('panels')");
         await Wait("$('wall').classList.contains('dense') && $('exposureInfo').offsetHeight===0");
         await Run("action('panels');action('fold-exposureInfo');document.querySelector('[data-cmd=menu-4]').click()");
-        await Wait("active('ctxMenu') && !!document.querySelector('#ctxMenu [data-cmd=score]')");
+        await Wait("active('ctxMenu') && !!document.querySelector('#ctxMenu [data-cmd=score]') && document.querySelector('[data-cmd=menu-4]').classList.contains('menu-open')");
+        await Run("$('btnSortMenu').click()");
+        await Wait("active('ctxMenu') && $('btnSortMenu').classList.contains('menu-open') && !!document.querySelector('#ctxMenu [data-cmd=setSort-stars]')");
+        await Run("document.querySelector('#ctxMenu [data-cmd=setSort-stars]').click()");
+        await Wait("!active('ctxMenu') && order==='stars' && $('sortLabel').textContent==='按星级' && $('sortBy').value==='stars'");
+        await Run("$('btnSortMenu').click();document.querySelector('#ctxMenu [data-cmd=setSort-name]').click()");
+        await Wait("order==='name' && $('sortLabel').textContent==='按名称'");
+        await Run("action('export')");
+        await Wait("active('modalBg') && !!$('btnScopeMenu')");
+        await Run("$('btnScopeMenu').click()");
+        await Wait("active('ctxMenu') && !!document.querySelector('#ctxMenu [data-cmd=setScope-0]')");
+        await Run("document.querySelector('#ctxMenu [data-cmd=setScope-0]').click()");
+        await Wait("!active('ctxMenu') && active('modalBg')");
+        await Run("action('close')");
         await Run("""
             cls('ctxMenu','open',false);opt.keys.next='6';
             window.beforeKeys=shots.slice(0,2).map(p=>localStorage.getItem('v2:s'+p.id)).join();
