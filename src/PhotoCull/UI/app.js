@@ -28,7 +28,7 @@ const defaults={theme:'dark',width:225,advance:false,film:true,hud:true,ai:true,
 const read=k=>JSON.parse(localStorage.getItem(k)||'null');
 let opt={...defaults,...read('options')};
 let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',folderState={},current,anchor,pin;
-let origin='all',minStars=0,tag='',attr=false,full=false,loading=false,indexed=false,done=0,restore='',exporting=false;
+let origin='all',minStars=0,exact=null,tag='',attr=false,full=false,loading=false,indexed=false,done=0,restore='',exporting=false;
 let zoom=1,cx=.5,cy=.5,toastTimer,refreshTimer,record='',section=0,viewSeq=0;
 function notify(text){
  $('toast').textContent=text; cls('toast','show',true);
@@ -56,6 +56,11 @@ function rating(p,from=origin){
  if(from==='local')return p.stars;
  if(from==='side')return i.side;
  return (from==='all'?p.stars??i.side:null)??i.primaryXmp??i.primary??i.partnerXmp??i.partner;
+}
+function starLevel(p){
+ const value=rating(p,'all');
+ // A pending metadata read is not an unrated shot. Keep XMP rejection (-1) separate too.
+ return value==null&&loading&&!p.metaReady?null:Number(value??0);
 }
 function conflict(p){
  return new Set(['primary','primaryXmp','partner','partnerXmp','side'].map(k=>p.info[k]).filter(v=>v!=null)).size>1;
@@ -113,6 +118,7 @@ function filterShots(){
  const old=visible.indexOf(current);
  visible=shots.filter(p=>(!tag||p.cat===tag)&&(tint===null||p.color===tint)
   &&(!group||analysis?.groups[group]?.ids.includes(p.id))
+  &&(exact===null||starLevel(p)===exact)
   &&(!minStars&&origin==='all'||Number(rating(p))>=minStars));
  const shown=new Set(visible);
  selected=new Set([...selected].filter(p=>shown.has(p)));
@@ -133,7 +139,7 @@ chrome.webview.addEventListener('message',({data:m})=>{
   const old=saved||read(folderKey)||{};
   restore=old.current||'';cats=(old.cats||[]).slice(0,10);
   archive=old.archive||old.cats?.slice(10)||[];
-  legacy=[];analysis=null;group='';tint=null;
+  legacy=[];analysis=null;group='';tint=null;exact=null;
   shots=[];byId.clear();visible=[];selected.clear();undo=[];origin='all';tag='';minStars=0;
   current=anchor=pin=null;mode='gallery';loading=true;indexed=false;done=0;
   $('sourceLabel').textContent=m.folder||'照片目录';render();break;
@@ -153,7 +159,7 @@ chrome.webview.addEventListener('message',({data:m})=>{
  case 'meta':
   for(const {id,info} of m.items){
    const p=byId.get(id);if(!p)continue;
-   p.info=info;done++;
+   p.info=info;p.metaReady=true;done++;
    if(+info.width&&+info.height&&!p.measured)p.ratio=+info.orientation>=5?info.height/info.width:info.width/info.height;
   }
   if(!refreshTimer)refreshTimer=setTimeout(()=>{refreshTimer=null;metadataUpdate()},260);
@@ -182,7 +188,7 @@ chrome.webview.addEventListener('message',({data:m})=>{
  }
 });
 function metadataUpdate(){
- if(minStars||origin!=='all'||!shots.length)render();
+ if(minStars||exact!==null||origin!=='all'||!shots.length)render();
  else{
   sidebar();inspect();status();
   all('.star-btn').forEach((b,i)=>b.classList.toggle('on',i<Number(rating(current,'all'))));
@@ -193,8 +199,13 @@ function row(cmd,name,count,on,dot=''){
  return `<button class="nav-row ${on?'active':''}" data-cmd="${cmd}"><span class="nav-l"><i class="dot ${dot}"></i><span class="truncate">${esc(name)}</span></span><span class="num">${count}</span></button>`;
 }
 function sidebar(){
- const cc=new Map();
- for(const p of shots)cc.set(p.cat,(cc.get(p.cat)||0)+1);
+ const cc=new Map(),counts=Array(6).fill(0);
+ for(const p of shots){
+  cc.set(p.cat,(cc.get(p.cat)||0)+1);
+  const level=starLevel(p);
+  if(level!==null&&level>=0&&level<=5)counts[level]++;
+ }
+ set('starList',[5,4,3,2,1,0].map(n=>row('exact-'+n,n?n+' 星':'未标星',counts[n],exact===n)).join(''));
  $('btnAddCat').disabled=!indexed||cats.length>=10;
  set('catList',cats.map((name,i)=>`<div class="catrow">
   <button class="nav-row ${tag===name?'active':''}" data-cmd="tag-${i}" title="筛选 · ${esc(name)}">
@@ -216,12 +227,12 @@ function status(){
 function toolbar(){
  set('topCenter',btn('gallery','画廊',mode==='gallery'));
  cls('attrBar','hidden',!attr);
- set('attrBar','评分　'+[0,1,2,3,4,5].map(i=>btn('min-'+i,i?i+' ★ 以上':'不限',minStars===i)).join('')+btn('resetFilters','清除筛选'));
+ set('attrBar','评分　'+[0,1,2,3,4,5].map(i=>btn('min-'+i,i?i+' ★ 以上':'不限',exact===null&&minStars===i)).join('')+btn('resetFilters','清除筛选'));
  cls('cullBar','hidden',!current);
  set('cullBar',current?`<div class="tools">${colorButtons()}</div>
   <div class="tools">${[1,2,3,4,5].map(i=>`<button class="star-btn ${i<=Number(rating(current,'all'))?'on':''}" data-cmd="rate${i}">★</button>`).join('')}${btn('rate0','清星')}</div>
   <button class="btn categoryBtn" data-cmd="rail">${esc(current.cat||'分类')}　⌃</button>`:'');
- set('statusLeft',mode==='gallery'?`列宽 <input type="range" min="130" max="420" id="density" value="${opt.width}"> ${btn('filter','筛选',attr||!!minStars)}`:
+ set('statusLeft',mode==='gallery'?`列宽 <input type="range" min="130" max="420" id="density" value="${opt.width}"> ${btn('filter',exact===null?'筛选':exact?'仅 '+exact+' 星':'未标星',attr||!!minStars||exact!==null)}`:
   btn('gallery','返回画廊')+btn('film','胶片条',opt.film)+btn('hud','信息',opt.hud));
 }
 function render(reveal=false){
@@ -300,6 +311,10 @@ $('filmstrip').onwheel=e=>{e.preventDefault();$('filmstrip').scrollLeft+=e.delta
 function kv(name,value){
  return `<div class="kv"><span class="kv-k">${esc(name)}</span><span class="kv-v">${esc(value??'—')}</span></div>`;
 }
+function fileSize(p){
+ if(!Number.isFinite(p.bytes)||p.bytes<0)return '—';
+ return p.bytes<1048576?Math.ceil(p.bytes/1024)+' KB':(p.bytes/1048576).toFixed(2)+' MB';
+}
 function dimensions(p){
  const i=p.info;
  return i.width&&i.height?i.width+' × '+i.height:p.size||'—';
@@ -308,7 +323,7 @@ function inspect(){
  const p=current;
  $('btnPreviewOpen').disabled=!p;
  if(!p){
-  for(const k of ['previewFrame','previewFoot','exifBar','expNote','histBox','fileInfo','starInfo','conflictNote'])set(k,'');
+  for(const k of ['previewFrame','previewFoot','previewSize','exifBar','expNote','histBox','fileInfo','starInfo','conflictNote'])set(k,'');
   set('previewFrame','<span class="hint">选中照片后预览</span>');return;
  }
  const i=p.info;
@@ -323,8 +338,9 @@ function inspect(){
   };
  }
  set('previewFoot',esc(p.name)+'　'+p.format+(p.pair?' + JPEG':''));
+ set('previewSize',esc(dimensions(p))+'　·　'+(p.pair?'合计 ':'')+fileSize(p));
  set('exifBar',[i.aperture,i.shutter,i.iso?'ISO '+i.iso:'',i.focal].filter(Boolean).map(v=>'<span>'+esc(v)+'</span>').join(''));
- set('fileInfo',(p.ai?kv('AI 提示',p.ai):'')+(p.cat?kv('分类',p.cat):'')+kv('文件',p.name)+(p.pair?kv('配对',p.pair):'')+kv('合计',(p.bytes/1048576).toFixed(2)+' MB')+kv('像素',dimensions(p))
+ set('fileInfo',(p.ai?kv('AI 提示',p.ai):'')+(p.cat?kv('分类',p.cat):'')+kv('文件',p.name)+(p.pair?kv('配对',p.pair):'')+kv('合计',fileSize(p))+kv('像素',dimensions(p))
    +Object.entries(fields).filter(([k])=>i[k]).map(([k,n])=>kv(n,i[k])).join(''));
  set('starInfo',Object.entries(sources).filter(([k])=>p.pair||!k.startsWith('partner')).map(([k,n])=>kv(n,k==='stars'?p.stars:i[k])).join(''));
  set('conflictNote',[conflict(p)?'文件评分不同，已分别保留':'',i.error,i.primaryError,i.partnerError,p.ambiguous?'同名文件，未自动归并':''].filter(Boolean).map(esc).join('<br>'));
@@ -343,7 +359,7 @@ function hud(){
  if(!$('hud'))return;
  const p=current,i=p.info;
  set('hud',!opt.hud?'':`<strong>${esc(p.name)}</strong>　${visible.indexOf(p)+1} / ${visible.length}<br>
-  ${(p.bytes/1048576).toFixed(1)} MB　${esc(dimensions(p))}　${Math.round(zoom*100)}%<br>
+  ${fileSize(p)}　${esc(dimensions(p))}　${Math.round(zoom*100)}%<br>
   ${Object.keys(fields).filter(k=>i[k]).map(k=>esc(fields[k]+' '+i[k])).join('<br>')}
   <div class="hud-hist">${p.hist||''}</div>`);
 }
@@ -448,7 +464,7 @@ function viewer(){
   ${compare?'':'<div class="loupe-hud" id="hud"></div>'}
   <button class="nav-btn prev" data-cmd="prev">‹</button><button class="nav-btn next" data-cmd="next">›</button>
   <div class="minimap" id="map">${photo(current)}<div id="box"></div></div>
-  <div class="zoomtools">${compare?btn('promote','提升候选'):''}${btn('minus','−')}<input type="range" id="zoom" min="100" max="500" value="${zoom*100}">
+  <div class="zoomtools">${compare?btn('swap','交换')+btn('promote','提升候选'):''}${btn('minus','−')}<input type="range" id="zoom" min="100" max="500" value="${zoom*100}">
   ${btn('plus','＋')}<span id="percent"></span>${btn('fit','适应')}${btn('actual','1:1')}</div>`);
  hud();
  all('.pane img').forEach(pic=>{
@@ -631,7 +647,7 @@ function settings(){
   return `<div class="set-row"><div class="set-name">${esc(n)}</div><div class="set-ctrl">${ctrl}</div></div>`;
  })).join('')||'没有匹配项');
 }
-function resetFilters(){origin='all';minStars=0;tag='';tint=null;group='';render(true)}
+function resetFilters(){origin='all';minStars=0;exact=null;tag='';tint=null;group='';render(true)}
 let darkness=0;
 function action(cmd,e={}){
  if(!cmd)return;
@@ -650,12 +666,16 @@ function action(cmd,e={}){
  if(cmd.startsWith('tint-')){const i=+cmd.slice(5);tint=tint===i?null:i;return render(true)}
  if(cmd.startsWith('ai-')){
   const i=cmd.slice(3);group=group===i?'':i;
-  if(group){tag='';minStars=0;tint=null;origin='all';focusShot(byId.get(analysis.groups[i].best))}
+  if(group){tag='';minStars=0;exact=null;tint=null;origin='all';focusShot(byId.get(analysis.groups[i].best))}
   return view('gallery');
  }
  if(cmd.startsWith('tag-')){const name=cats[+cmd.slice(4)];tag=tag===name?'':name;return render(true)}
- if(cmd.startsWith('origin-')){origin=cmd.slice(7);minStars=origin==='all'?0:1;attr=true;return render(true)}
- if(cmd.startsWith('min-')){minStars=+cmd.slice(4);return render(true)}
+ if(cmd.startsWith('exact-')){
+  const n=+cmd.slice(6);
+  exact=exact===n?null:n;origin='all';minStars=0;return render(true);
+ }
+ if(cmd.startsWith('origin-')){exact=null;origin=cmd.slice(7);minStars=origin==='all'?0:1;attr=true;return render(true)}
+ if(cmd.startsWith('min-')){exact=null;minStars=+cmd.slice(4);return render(true)}
  if(cmd.startsWith('cat-')){
   const cat=cats[+cmd.slice(4)]||'';
   return batch({cat:[...selected].every(p=>p.cat===cat)?'':cat},opt.advance||e.shiftKey);
@@ -666,6 +686,10 @@ function action(cmd,e={}){
  case 'gallery':case 'loupe':case 'compare':return view(cmd);
  case 'prev':case 'next':return navigate(cmd==='prev'?-1:1);
  case 'promote':if(mode==='compare'){pin=current;navigate(1)}return;
+ case 'swap':{
+  if(mode!=='compare')return;
+  const next=pin;pin=current;focusShot(next);return render(true);
+ }
  case 'rail':return categoryPopup();
  case 'clear':return batch({cat:''});
  case 'addCat':return editCategory();
