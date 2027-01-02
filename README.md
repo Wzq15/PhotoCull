@@ -4,14 +4,16 @@
 
 一场活动拍下来，卡里可能有上千张照片。回到电脑前，我想先看看在相机里打过星的那几张，再翻翻前后的连拍，有时前一张的表情反而更好。等挑完了，再把准备修的 RAW 拷到硬盘上。
 
-## 下载 Windows 版
+## Windows 维护分支
+
+这里维护 [0.2.1](https://github.com/Wzq15/PhotoCull/releases/tag/v0.2.1) 的代码。下方安装包对应原发布版本，不含此后提交的维护修复。新版功能与下载请看 [主线说明](https://github.com/Wzq15/PhotoCull/blob/main/README.md)。
 
 **[下载安装包 · Windows x64](https://github.com/Wzq15/PhotoCull/releases/download/v0.2.1/PhotoCull-0.2.1-Windows-x64-Setup.msi)**　|　[便携版 ZIP](https://github.com/Wzq15/PhotoCull/releases/download/v0.2.1/PhotoCull-0.2.1-Windows-x64-Portable.zip)　|　[所有版本和更新说明](https://github.com/Wzq15/PhotoCull/releases)
 
-首次公开预发布版 0.2.1。建议先用照片副本试用。
+不同版本共用本机选片记录，切换版本前请先退出原程序。首次试用建议使用照片副本。
 
-- **推荐安装版**　双击下载的 MSI。安装完成后在开始菜单搜索 `PhotoCull`。安装路径为当前用户的 `%LOCALAPPDATA%\Programs\PhotoCull`。以后关闭程序再运行新版安装包即可升级。可以从 Windows 的「设置 → 应用 → 已安装的应用」卸载。
-- **便携版**　解压 ZIP，打开 `PhotoCull` 文件夹，双击唯一的 `PhotoCull.exe`。升级时解压到新目录。两版共用本机选片记录，卸载时保留这些记录。
+- **安装版**　双击下载的 MSI，安装后在开始菜单搜索 `PhotoCull`。默认安装到 `%LOCALAPPDATA%\Programs\PhotoCull`。升级时运行新版安装包。从 Windows 的「设置 → 应用 → 已安装的应用」卸载时会保留选片记录。
+- **便携版**　解压 ZIP，打开 `PhotoCull` 文件夹，双击 `PhotoCull.exe`。升级时解压到新目录。
 - **运行环境**　自带 .NET、RAW 解码器和 AI 模型。界面依赖 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，原生组件需要 [Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。若系统缺少组件，请从微软安装。
 
 本版未进行代码签名。请从本仓库的 [Release 页面](https://github.com/Wzq15/PhotoCull/releases/tag/v0.2.1) 下载，可用 PowerShell 的 `Get-FileHash` 对照同页的 `SHA256SUMS.txt`。
@@ -50,6 +52,6 @@ Windows 版稳定后，再考虑 Android 和原生鸿蒙版。
 
 你平时选片最费时间的是哪一步？欢迎[开个 Issue](https://github.com/Wzq15/PhotoCull/issues/new/choose) 聊聊。如果涉及 RAW 兼容性，写明相机型号和压缩模式就很有帮助，请别上传私人照片或客户原片。
 
-想一起做的话，可以从[路线图](ROADMAP.md)里挑件小事，或看看[已有的讨论](https://github.com/Wzq15/PhotoCull/issues)。[参与指南](CONTRIBUTING.md)里写了怎么分工、用反重力里的 Gemini 接手任务，以及怎么提交修改。
+想一起做的话，先看[主线路线图](https://github.com/Wzq15/PhotoCull/blob/main/ROADMAP.md)和[开放任务](https://github.com/Wzq15/PhotoCull/issues?q=is%3Aissue+is%3Aopen)。[参与指南](CONTRIBUTING.md)介绍了分工、验证和提交修改的流程。
 
 [架构草案](ARCHITECTURE.md) · [选片验收样例](tests/选片验收.md) · [AI 协作约定](AGENTS.md)
