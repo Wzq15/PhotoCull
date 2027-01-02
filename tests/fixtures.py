@@ -43,3 +43,24 @@ tifffile.imwrite(root / 'frame00.dng', raw, photometric=32803, metadata=None,
 for i in range(1000):
     (root / f'stress{i:04}.jpg').write_bytes((root / f'frame{i%18:02}.jpg').read_bytes())
 picture.resize((6064, 4040)).save(root / 'frame10.jpg', exif=exif)
+
+# A valid RGB preview with a truncated raw plane reproduces RAW preview-only workflows.
+decode = root / 'decode'
+decode.mkdir()
+unpaired = decode / 'a.dng'
+with tifffile.TiffWriter(unpaired) as writer:
+    tags = [(50706, 'B', 4, (1, 4, 0, 0), False),
+            (50707, 'B', 4, (1, 1, 0, 0), False),
+            (50708, 's', 0, 'Test camera', False),
+            (50717, 'I', 1, 4095, False),
+            (50778, 'H', 1, 21, False),
+            (50721, '2i', 9, tuple(v for i in range(9) for v in (int(i%4==0), 1)), False)]
+    writer.write(np.asarray(picture.resize((576, 384))), photometric=2, subfiletype=1,
+                 metadata=None, extratags=tags)
+    writer.write(raw, photometric=32803, metadata=None, subfiletype=0, extratags=tags + [
+        (33421, 'H', 2, (2, 2), False), (33422, 'B', 4, (0, 1, 1, 2), False)])
+unpaired.write_bytes(unpaired.read_bytes()[:-1000000])
+(decode / 'b.dng').write_bytes(unpaired.read_bytes())
+(decode / 'b.jpg').write_bytes((root / 'frame02.jpg').read_bytes())
+(decode / 'c.dng').write_bytes(b'no readable image')
+(decode / 'd.dng').write_bytes((root / 'frame00.dng').read_bytes())

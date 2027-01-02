@@ -42,7 +42,13 @@ internal static class Pictures
                         return cached;
                     } catch(IOException) {} catch(UnauthorizedAccessException) {}
                 }
-                var bytes=Render(s,thumb ? 480 : kind=="view" ? 2048 : kind=="embedded" ? -1 : 0,token);
+                // Never return a preview or paired JPEG as a successful full RAW decode.
+                byte[] bytes=kind switch {
+                    "full" when Catalog.IsRaw(s.Primary)=>FullRaw(s.Primary,token),
+                    "paired" when s.Partner!=null=>RenderFile(s.Partner,0,token,paired:true),
+                    "embedded"=>RenderFile(s.Primary,-1,token),
+                    _=>Render(s,thumb?480:kind=="view"?2048:0,token)
+                };
                 token.ThrowIfCancellationRequested();
                 if(thumb) {
                     try {
@@ -133,6 +139,26 @@ internal static class Pictures
         return false;
     }
 
+    static byte[] FullRaw(FileInfo file,CancellationToken token)
+    {
+        try{return RenderFile(file,0,token);}
+        catch(Exception ex) when(ImageFailure(ex)||ex is ArgumentException or OverflowException){
+            // Keep the native status, never exception text that might include a path.
+            string reason=ex is InvalidDataException&&ex.Message.StartsWith("LibRaw ",StringComparison.Ordinal)
+                ?ex.Message:ex.GetType().Name;
+            AnalysisQueue.Diagnostic("full",file.Extension.ToLowerInvariant(),reason);
+            throw;
+        }
+    }
+
+    internal static BitmapSource ReadPartner(FileInfo file)
+    {
+        using var input=file.OpenRead();
+        if(!CompleteJpeg(input,default))throw new InvalidDataException("配对 JPEG 不完整");
+        input.Position=0;
+        return Read(input,0);
+    }
+
     static byte[] RenderFile(FileInfo file,int limit,CancellationToken token,bool paired=false)
     {
         token.ThrowIfCancellationRequested();
@@ -190,6 +216,8 @@ internal static class Raw
     const string Dll="libraw.dll";
     [DllImport(Dll)] static extern nint libraw_init(uint flags);
     [DllImport(Dll,CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int libraw_open_wfile(nint c,string name);
+    [DllImport(Dll)] static extern int libraw_get_iwidth(nint c);
+    [DllImport(Dll)] static extern int libraw_get_iheight(nint c);
     [DllImport(Dll)] static extern int libraw_unpack_thumb(nint c);
     [DllImport(Dll)] static extern int libraw_unpack(nint c);
     [DllImport(Dll)] static extern int libraw_dcraw_process(nint c);
@@ -211,8 +239,14 @@ internal static class Raw
         token.ThrowIfCancellationRequested();
         var c=libraw_init(0);
         if(c==0) throw new OutOfMemoryException();
+        int width=0,height=0;
         try {
-            if(Check(libraw_open_wfile(c,file))!=0) throw new InvalidDataException();
+            int statusOpen=Check(libraw_open_wfile(c,file));
+            if(statusOpen!=0)throw new InvalidDataException($"LibRaw open {statusOpen}");
+            if(limit==0){
+                width=libraw_get_iwidth(c);
+                height=libraw_get_iheight(c);
+            }
             token.ThrowIfCancellationRequested();
             if(limit!=0 && Check(libraw_unpack_thumb(c))==0) {
                 try {
@@ -223,11 +257,31 @@ internal static class Raw
             }
             token.ThrowIfCancellationRequested();
             if(limit<0)throw new InvalidDataException("无内嵌预览");
-            if(Check(libraw_unpack(c))!=0) throw new InvalidDataException();
+            int unpack=Check(libraw_unpack(c));
+            if(unpack!=0)throw new InvalidDataException($"LibRaw unpack {unpack}");
             token.ThrowIfCancellationRequested();
-            if(Check(libraw_dcraw_process(c))!=0) throw new InvalidDataException();
+            int process=Check(libraw_dcraw_process(c));
+            if(process!=0)throw new InvalidDataException($"LibRaw process {process}");
             token.ThrowIfCancellationRequested();
             return Decode(libraw_dcraw_make_mem_image(c,out int status),limit,status);
+        } catch(Exception ex) when(limit==0&&width>0&&height>0&&Pictures.ImageFailure(ex)){
+            token.ThrowIfCancellationRequested();
+            // A registered Windows RAW codec may handle a compression LibRaw cannot.
+            // Reject generic TIFF readers and codecs that only return a reduced preview.
+            try {
+                using var stream=File.OpenRead(file);
+                var decoder=BitmapDecoder.Create(stream,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
+                if(decoder.CodecInfo.FileExtensions.Split(',').Any(ext=>
+                    ext.Trim().Equals(Path.GetExtension(file),StringComparison.OrdinalIgnoreCase))){
+                    var frame=decoder.Frames[0];
+                    if(Math.Max(frame.PixelWidth,frame.PixelHeight)>=Math.Max(width,height)&&
+                       Math.Min(frame.PixelWidth,frame.PixelHeight)>=Math.Min(width,height)){
+                        token.ThrowIfCancellationRequested();
+                        return Pictures.Read(File.OpenRead(file),0);
+                    }
+                }
+            }catch(Exception e) when(Pictures.ImageFailure(e)||e is ArgumentException){}
+            throw;
         } finally { libraw_close(c); }
     }
 

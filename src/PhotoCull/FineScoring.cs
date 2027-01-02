@@ -66,13 +66,23 @@ internal sealed class FineScoring : IDisposable
 
     public Quality Score(Shot shot)
     {
-        BitmapSource source;
-        bool paired=false;
-        try {
-            source=Catalog.IsRaw(shot.Primary)?Raw.Read(shot.Primary.FullName,0):Pictures.Read(shot.Primary.OpenRead(),0);
-        } catch(Exception e) when(shot.Partner!=null&&Pictures.ImageFailure(e)){
-            source=Pictures.Read(shot.Partner.OpenRead(),0);paired=true;
+        if(!Catalog.IsRaw(shot.Primary))return Evaluate(Pictures.Read(shot.Primary.OpenRead(),0),"original");
+        // Try the whole evaluation, since WIC can defer failures until CopyPixels.
+        try {return Evaluate(Raw.Read(shot.Primary.FullName,0),"original");}
+        catch(Exception ex) when(Pictures.ImageFailure(ex)||ex is ArgumentException or OverflowException){
+            if(shot.Partner!=null){
+                try{return Evaluate(Pictures.ReadPartner(shot.Partner),"paired");}
+                catch(Exception e) when(Pictures.ImageFailure(e)||e is ArgumentException or OverflowException){}
+            }
+            var embedded=Raw.Read(shot.Primary.FullName,-1);
+            if(Math.Max(embedded.PixelWidth,embedded.PixelHeight)<480)
+                throw new InvalidDataException("内嵌预览太小");
+            return Evaluate(embedded,"embedded");
         }
+    }
+
+    Quality Evaluate(BitmapSource source,string origin)
+    {
         int width=source.PixelWidth,height=source.PixelHeight;
         if(Math.Min(width,height)<16)throw new InvalidDataException();
         double scale=Math.Min(1,640d/Math.Max(width,height));
@@ -96,6 +106,6 @@ internal sealed class FineScoring : IDisposable
         int noise=samples.OrderBy(p=>p.noise).ElementAt(2).noise;
         int score=(int)Math.Round(.45*detail+.30*natural+.15*exposure+.10*noise);
         if(detail<12)score=Math.Min(score,39);
-        return new(score,natural,detail,exposure,noise,roi!=null,paired);
+        return new(score,natural,detail,exposure,noise,roi!=null,origin=="paired",origin=="embedded");
     }
 }

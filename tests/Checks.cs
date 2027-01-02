@@ -154,6 +154,11 @@ internal static class Checks
             refused=false;
             try { Transfer.One(new(moved,"bad",2),folder,false); } catch(System.Xml.XmlException) { refused=true; }
             Check(refused&&!File.Exists(Path.Combine(folder,"bad","frame00.dng")),"unsafe XMP");
+            var fallback=Catalog.Scan(Path.Combine(root,"decode"),default).ToArray();
+            var partial=AnalyzeShots(fallback,"score");
+            Check(partial.scores.Count==3&&partial.job.skipped==1&&partial.job.failures.ContainsKey(fallback[2].Id),"partial failure with explicit reason");
+            Check(partial.scores[fallback[0].Id].embedded&&partial.scores[fallback[1].Id].paired,"RAW preview and paired JPEG estimates");
+            Check(!partial.scores[fallback[3].Id].embedded&&!partial.scores[fallback[3].Id].paired,"original RAW score");
             MetricChecks();
             var firstFour=shots.Take(4).ToArray();
             var grouping=AnalyzeShots(firstFour,"analyze",simulateExit:true);
@@ -248,6 +253,10 @@ internal sealed partial class Studio
             if(result!="true")throw new Exception(result);
         }
         await Wait("!!document.querySelector('.welcome')");
+        await Wait("$('btnSettings').offsetWidth>0");
+        await Run("$('btnSettings').click()");
+        await Wait("active('settingsBg')");
+        await Run("action('close')");
         await Snap("start");
         var timer=System.Diagnostics.Stopwatch.StartNew();
         var loading=LoadFolder(root);
@@ -291,9 +300,11 @@ internal sealed partial class Studio
         await Wait("$('topCenter').textContent==='画廊' && !document.body.innerText.includes('节目单')");
         await Run("action('addCat')");
         await Wait("getComputedStyle($('nameInput')).outlineStyle==='none'");
+        await Wait("all('#modalBox input[type=radio]').length===10 && !document.querySelector('#modalBox input[type=color]')");
+        await Run("all('#modalBox input[type=radio]')[3].click()");
         await Snap("new");
         await Run("$('nameInput').value='鸟类 / 飞行';action('saveCat');for(let i=2;i<=10;i++){action('addCat');$('nameInput').value='分类 '+i;action('saveCat')}action('addCat')");
-        await Wait("cats.length===10 && !active('modalBg') && exportFolders().get(cats[0])==='鸟类 _ 飞行'");
+        await Wait("cats.length===10 && catColors[0]===autoColors[3] && !active('modalBg') && exportFolders().get(cats[0])==='鸟类 _ 飞行'");
         await Run("select(shots[3],{shiftKey:true});action('cat-0');action('color-2');action('rate5')");
         await Wait("shots.slice(0,4).every(p=>p.stars===5 && p.cat===cats[0] && p.color===2)");
         await Run("action('undo');action('cat-1')");
@@ -303,6 +314,17 @@ internal sealed partial class Studio
         await Run("action('resetFilters');select(shots[0],{});");
         await Wait("all('.g-cell').every(el=>el.querySelector('.grid-caption').getBoundingClientRect().top>=el.firstChild.getBoundingClientRect().bottom-1)");
         await Snap("wall");
+        await Run("""
+            analysis={groups:Array.from({length:80},(_,i)=>({ids:shots.slice(i*2,i*2+2).map(p=>p.id)})),device:'CPU',skipped:0};
+            rankGroups();render();$('scroll').scrollTop=1200;
+            window.wallOffset=$('scroll').scrollTop;
+            window.list=document.querySelector('.aiGroups');window.list.scrollTop=1280;
+            window.listOffset=window.list.scrollTop;window.list.children[42].click();
+            """);
+        await Wait("group==='42' && visible.length===2 && window.listOffset>0 && document.querySelector('.aiGroups')===window.list && window.list.scrollTop===window.listOffset");
+        await Run("action('next');action('allAI')");
+        await Wait("window.list.scrollTop===window.listOffset && $('scroll').scrollTop===window.wallOffset");
+        await Run("action('clearGroups');select(shots[0],{});$('scroll').scrollTop=0;paint()");
         await Run("action('fold-exposureInfo');action('panels')");
         await Wait("$('wall').classList.contains('dense') && $('exposureInfo').offsetHeight===0");
         await Run("action('panels');action('fold-exposureInfo');document.querySelector('[data-cmd=menu-4]').click()");
@@ -327,12 +349,16 @@ internal sealed partial class Studio
               const ctx=canvas.getContext('2d');ctx.fillStyle='#356699';ctx.fillRect(0,0,width,width/4);
               window.fake[width]=canvas.toDataURL();
             }
-            window.emb=320;window.failId='';
-            img=(p,k='thumb')=>k==='thumb'?window.origImg(p,k):k==='full'&&p.id===window.failId?'data:image/png;base64,AA==':
+            window.emb=320;window.failId='';window.fullCalls=0;window.pair=shots[0].pair;shots[0].pair=null;
+            img=(p,k='thumb')=>{
+              if(k==='full')window.fullCalls++;
+              return k==='thumb'?window.origImg(p,k):k==='full'&&p.id===window.failId?'data:image/png;base64,AA==':
                 window.fake[k==='view'?2048:k==='full'?4096:window.emb];
-            view('compare');action('actual');
+            };
+            view('compare');magnify(1.2);magnify(1.8);magnify(2);
             """);
         await Wait("all('.pane').every(el=>el.dataset.detail==='full' && el.firstChild.naturalWidth===4096)");
+        await Wait("window.fullCalls===2 && !document.querySelector('.preview-state')");
         await Run("action('fit');action('swap');action('actual')");
         await Wait("pin===shots[1] && all('.pane').every(el=>el.firstChild.naturalWidth===4096)");
         await Run("action('fit');window.failId=shots[0].id;action('swap');action('actual')");
@@ -343,7 +369,10 @@ internal sealed partial class Studio
         await Wait("all('.pane')[0].dataset.detail==='preview' && all('.pane')[0].firstChild.naturalWidth===2048");
         await Run("window.emb=3000;view('gallery');view('loupe');magnify(2)");
         await Wait("all('.pane')[0].dataset.detail==='preview' && all('.pane')[0].firstChild.naturalWidth===3000");
-        await Run("img=window.origImg;opt.embedded=false;window.rawFlags.forEach((v,i)=>shots[i].raw=v);view('gallery');select(shots[0],{})");
+        await Wait("document.querySelector('.preview-state').textContent.includes('内嵌预览')");
+        await Run("window.failId='';document.querySelector('.preview-state button').click()");
+        await Wait("all('.pane')[0].dataset.detail==='full' && all('.pane')[0].firstChild.naturalWidth===4096 && !document.querySelector('.preview-state')");
+        await Run("shots[0].pair=window.pair;img=window.origImg;opt.embedded=false;window.rawFlags.forEach((v,i)=>shots[i].raw=v);view('gallery');select(shots[0],{})");
         await Run("document.querySelector('.g-cell').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('#ctxMenu [data-cmd=compare]').click();action('actual')");
         await Wait("all('.pane').length===2 && all('.pane').every(el=>el.dataset.detail==='full'&&el.firstChild.naturalWidth>0)");
         await Run("magnify(2)");
@@ -435,6 +464,22 @@ internal sealed partial class Studio
         await Wait("$('toast').textContent.includes('已清理本机分析缓存')");
         await Run("action('option-ai');action('close')");
         await Wait("!opt.ai && !analysis && visible.length===18");
+        await Run("action('option-ai');action('close')");
+        await LoadFolder(Path.Combine(root,"decode"));
+        await Wait("shots.length===4 && !loading && !!current");
+        await Run("select(shots[0],{});action('score')");
+        await Wait("!job && current.q?.embedded && $('qualityInfo').textContent.includes('内嵌预览估分')");
+        await Run("view('loupe');magnify(2)");
+        await Wait("all('.pane')[0].dataset.detail==='preview' && all('.pane')[0].firstChild.naturalWidth===576 && !!document.querySelector('.preview-state button')");
+        await Run("view('gallery');select(shots[1],{});action('score')");
+        await Wait("!job && current.q?.paired && $('qualityInfo').textContent.includes('配对 JPEG')");
+        await Run("view('loupe');magnify(2)");
+        await Wait("all('.pane')[0].dataset.detail==='preview' && document.querySelector('.preview-state').textContent.includes('配对 JPEG')");
+        await Run("view('gallery');select(shots[2],{});action('score')");
+        await Wait("!job && !current.q && !!current.scoreError && $('qualityInfo').textContent.includes('重新评分')");
+        await Run("select(shots[3],{});view('loupe');magnify(2)");
+        await Wait("document.querySelector('.pane').dataset.detail==='full' && !document.querySelector('.preview-state')");
+        await Run("view('gallery');action('option-ai');action('close')");
         var showcase=Path.Combine(dir,"showcase");
         if(Directory.Exists(showcase)){
             await Run("action('option-ai');action('close');opt.theme='dark';attr=false;order='name'");

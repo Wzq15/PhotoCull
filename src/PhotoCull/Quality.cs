@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace PhotoCull;
 
-internal record Quality(int score,int natural,int detail,int exposure,int noise,bool subject,bool paired);
+internal record Quality(int score,int natural,int detail,int exposure,int noise,bool subject,bool paired,bool embedded=false);
 
 // OpenCV LIVE BRISQUE SVR. The model predicts distortion (lower is better).
 // Evaluate natural scene statistics on the preview, never on the original file.

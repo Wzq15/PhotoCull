@@ -5,8 +5,8 @@ using System.Text;
 namespace PhotoCull;
 
 internal record FrameRequest(string Id,string Primary,string? Partner);
-internal record FrameResult(string device,Feature? feature=null,Quality? quality=null,EyeResult? eyes=null);
-internal record JobResult(SimilarGroup[] groups,int skipped,string device,int reused,int recoveries,int uncached);
+internal record FrameResult(string device,Feature? feature=null,Quality? quality=null,EyeResult? eyes=null,string? error=null);
+internal record JobResult(SimilarGroup[] groups,int skipped,string device,int reused,int recoveries,int uncached,Dictionary<string,string> failures);
 
 // The WinExe also runs as a short-lived worker. Paths only pass through a private
 // stdin pipe. Native model/decoder failure must never take down the WebView host.
@@ -33,7 +33,16 @@ internal static class InferenceWorker
                         result=new(embedding.Device,feature);
                     } else if(scorer!=null)result=new(device=="safe"?"CPU · 多区域":"CPU",quality:scorer.Score(shot));
                     else result=new("CPU",eyes:eyes!.Inspect(Pictures.Render(shot,1600)));
-                } catch(Exception ex) when(Pictures.ImageFailure(ex)||ex is ArgumentException or OverflowException) {}
+                } catch(Exception ex) when(Pictures.ImageFailure(ex)||ex is ArgumentException or OverflowException) {
+                    string error=ex switch {
+                        FileNotFoundException or DirectoryNotFoundException=>"文件不存在或设备已断开",
+                        UnauthorizedAccessException=>"没有文件读取权限",
+                        IOException=>"文件读取失败，请检查存储设备",
+                        InvalidDataException when ex.Message=="内嵌预览太小"=>ex.Message,
+                        _=>Catalog.IsRaw(shot.Primary)?"原图和备用图像均无法解码":"图片无法解码或尺寸过小"
+                    };
+                    result=new(device,error:error);
+                }
                 output.WriteLine(JsonSerializer.Serialize(result));
             }
             return 0;
@@ -79,7 +88,7 @@ internal sealed class AnalysisQueue : IDisposable
         }catch(Exception ex) when(ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception){}
     }
 
-    static void Diagnostic(string kind,string device,string reason)
+    internal static void Diagnostic(string kind,string device,string reason)
     {
         try{
             Directory.CreateDirectory(Pictures.Home);
@@ -151,6 +160,7 @@ internal sealed class AnalysisQueue : IDisposable
         string actual="缓存";
         int count=0,reused=0,skipped=0,recoveries=0,uncached=0,consecutive=0;
         var frames=new List<(string,Feature)>();
+        var failures=new Dictionary<string,string>();
         try{
             foreach(var batch in shots.Chunk(32)){
                 var scores=new Dictionary<string,Quality>();
@@ -177,7 +187,7 @@ internal sealed class AnalysisQueue : IDisposable
                                 if(++consecutive>=4)throw new IOException("推理进程连续失败");
                             }
                         }
-                        if(value!=null){
+                        if(value!=null&&value.error==null){
                             actual=value.device;
                             if(device=="safe"||!Save(path,value))uncached++;
                         }
@@ -185,7 +195,12 @@ internal sealed class AnalysisQueue : IDisposable
                     if(value?.feature is {} feature)frames.Add((shot.Id,feature));
                     else if(value?.quality is {} score)scores[shot.Id]=score;
                     else if(value?.eyes is {} eye)eyes[shot.Id]=eye;
-                    else skipped++;
+                    else {
+                        skipped++;
+                        var reason=value?.error??"分析进程未返回结果";
+                        failures[shot.Id]=reason;
+                        if(skipped<=3)Diagnostic(kind,device,reason);
+                    }
                     count++;
                     if(count==1||count%8==0||count==shots.Length){
                         progress(count,scores,eyes);
@@ -194,7 +209,7 @@ internal sealed class AnalysisQueue : IDisposable
                 }
             }
             token.ThrowIfCancellationRequested();
-            return new(Analysis.Group(frames),skipped,actual,reused,recoveries,uncached);
+            return new(Analysis.Group(frames),skipped,actual,reused,recoveries,uncached,failures);
         }finally{CloseWorker();}
     }
 }
@@ -219,7 +234,7 @@ internal sealed partial class Studio
         }
         try {
             var result=await Task.Run(()=>job.Run(sorted,kind,device,refresh,Report));
-            if(job==analysisJob)Send(new {type="analysis",run,kind,result.groups,result.skipped,result.device,result.reused,result.recoveries,result.uncached});
+            if(job==analysisJob)Send(new {type="analysis",run,kind,result.groups,result.skipped,result.device,result.reused,result.recoveries,result.uncached,result.failures});
         } catch(OperationCanceledException){}
         catch(Exception){
             if(job==analysisJob)Send(new {type="analysisError",run,text="分析进程无法继续，已保存的结果可在重新分析时复用"});

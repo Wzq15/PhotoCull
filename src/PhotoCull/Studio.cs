@@ -81,7 +81,7 @@ internal sealed partial class Studio : Window
             if(key is "index.html" or "theme.css" or "workspace.css" or "app.js") {
                 data=typeof(Studio).Assembly.GetManifestResourceStream("PhotoCull.UI."+key);
                 mime=key.EndsWith("html") ? "text/html" : key.EndsWith(".css") ? "text/css" : "text/javascript";
-            } else if(key.Split('/') is ["img",var id,var kind] && kind is "thumb" or "view" or "full" or "embedded"
+            } else if(key.Split('/') is ["img",var id,var kind] && kind is "thumb" or "view" or "full" or "embedded" or "paired"
                 && shots.TryGetValue(id,out var s)) {
                 var bytes=await Pictures.Get(s,kind,scope.Token);
                 if(bytes.AsSpan().StartsWith("RIFF"u8)) mime="image/webp";
