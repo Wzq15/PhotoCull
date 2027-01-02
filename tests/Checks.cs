@@ -491,8 +491,9 @@ internal sealed partial class Studio
         await Wait("all('.pane').length===2 && all('.pane').every(el=>el.dataset.detail==='full'&&el.firstChild.naturalWidth>0)");
         await Run("magnify(2)");
         await Snap("compare");
-        await Run("action('promote');view('gallery');document.querySelector('.g-cell').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));");
-        await Wait("mode==='loupe' && !!document.querySelector('.pane img')?.naturalWidth");
+        await Run("action('promote');view('gallery');document.querySelector('.g-cell').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));window.heroMid={fly:!!document.querySelector('.hero-fly'),hidden:document.querySelector('.pane[data-slot=\"cand\"]')?.classList.contains('hero-hidden')&&getComputedStyle(document.querySelector('.pane[data-slot=\"cand\"] img')).visibility==='hidden'};");
+        await Wait("window.heroMid.fly && window.heroMid.hidden");
+        await Wait("mode==='loupe' && !document.querySelector('.hero-fly') && !document.querySelector('.pane[data-slot=\"cand\"]').classList.contains('hero-hidden') && getComputedStyle(document.querySelector('.pane[data-slot=\"cand\"] img')).visibility==='visible' && !!document.querySelector('.pane img')?.naturalWidth");
         await Run("window.x0=document.querySelector('.next').getBoundingClientRect().x;action('rail')");
         await Wait("active('ctxMenu') && document.querySelector('.next').getBoundingClientRect().x===window.x0");
         await Snap("menu");

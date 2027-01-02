@@ -106,7 +106,7 @@ let opt={...defaults,...read('options')};
 let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',current,anchor,pin;
 let origin='all',minStars=0,tag='',attr=false,full=false,loading=false,indexed=false,done=0,restore='',exporting=false;
 let zoom=1,cx=.5,cy=.5,pinZoom=1,pinCx=.5,pinCy=.5,activeSlot='cand',toastTimer,hudTimer,refreshTimer,record='',section=0,viewSeq=0;
-let pendingHeroOpen=null,pendingStepDir=0,activeMenuBtn=null;
+let pendingHeroOpen=null,pendingStepDir=0,activeMenuBtn=null,heroClosingId=null,heroAbort=null;
 
 function notify(text){
  $('toast').onclick=null;$('toast').textContent=text; cls('toast','show',true);
@@ -236,12 +236,18 @@ function computeLoupeFitRect(paneEl,p){
  if(h>b.height){h=b.height;w=h*ratio}
  return {left:b.left+(b.width-w)/2,top:b.top+(b.height-h)/2,width:w,height:h};
 }
+function cancelHeroAnim(){
+ if(heroAbort){const fn=heroAbort;heroAbort=null;fn()}
+ heroClosingId=null;
+ document.querySelectorAll('.hero-fly').forEach(el=>el.remove());
+ document.querySelectorAll('.hero-hidden').forEach(el=>el.classList.remove('hero-hidden'));
+}
 function playHeroOpen(paneEl,hero,p){
  if(!paneEl||!hero?.rect)return;
- const pic=paneEl.firstChild;
+ cancelHeroAnim();
  const toRect=computeLoupeFitRect(paneEl,p);
  if(toRect.width<16||toRect.height<16)return;
- document.querySelectorAll('.hero-fly').forEach(el=>el.remove());
+ paneEl.classList.add('hero-hidden');
  const fly=document.createElement('div');
  fly.className='hero-fly from-cover';
  fly.innerHTML=`<img draggable="false" src="${hero.src}">`;
@@ -252,27 +258,51 @@ function playHeroOpen(paneEl,hero,p){
  const dy=(fromRect.top+fromRect.height/2)-(toRect.top+toRect.height/2);
  const sx=fromRect.width/toRect.width,sy=fromRect.height/toRect.height;
  fly.style.transform=`translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) scale(${sx.toFixed(4)},${sy.toFixed(4)})`;
- if(pic)pic.style.visibility='hidden';
  document.querySelectorAll('.loupe-hud,.cat-float-dock,.cat-float-tab').forEach(el=>el.classList.add('hero-fade'));
  document.body.appendChild(fly);
  void fly.offsetWidth;
- let cleaned=false;
- const cleanup=()=>{if(cleaned)return;cleaned=true;if(pic)pic.style.visibility='';fly.remove()};
+ let cleaned=false,timer=0,waitTimer=0;
+ const finishNow=()=>{
+  if(cleaned)return;cleaned=true;
+  clearTimeout(timer);clearTimeout(waitTimer);
+  if(heroAbort===abort)heroAbort=null;
+  paneEl.classList.remove('hero-hidden');
+  requestAnimationFrame(()=>fly.remove());
+ };
+ const abort=()=>{
+  if(cleaned)return;cleaned=true;
+  clearTimeout(timer);clearTimeout(waitTimer);
+  paneEl.classList.remove('hero-hidden');
+  fly.remove();
+ };
+ const onFlightDone=()=>{
+  if(cleaned)return;
+  const imgEl=paneEl.firstChild;
+  if(imgEl&&imgEl.tagName==='IMG'&&!(imgEl.complete&&imgEl.naturalWidth)){
+   imgEl.addEventListener('load',finishNow,{once:true});
+   imgEl.addEventListener('error',finishNow,{once:true});
+   waitTimer=setTimeout(finishNow,180);
+  }else finishNow();
+ };
+ heroAbort=abort;
  requestAnimationFrame(()=>{
+  if(cleaned)return;
   fly.classList.add('go-open');
   fly.style.transform='translate3d(0,0,0) scale(1,1)';
-  fly.addEventListener('transitionend',cleanup,{once:true});
-  setTimeout(cleanup,295);
+  fly.addEventListener('transitionend',onFlightDone,{once:true});
+  timer=setTimeout(onFlightDone,295);
  });
 }
 function playHeroClose(p,fromRect,src){
  if(!p||!fromRect||fromRect.width<16)return;
+ cancelHeroAnim();
  const cell=document.querySelector(`.g-cell[data-id="${p.id}"]`);
  const pic=cell?.querySelector('img');
  if(!pic)return;
  const toRect=pic.getBoundingClientRect();
  if(toRect.width<16||toRect.height<16)return;
- document.querySelectorAll('.hero-fly').forEach(el=>el.remove());
+ heroClosingId=p.id;
+ cell.classList.add('hero-hidden');
  const fly=document.createElement('div');
  fly.className='hero-fly from-cover';
  fly.innerHTML=`<img draggable="false" src="${src}">`;
@@ -282,16 +312,34 @@ function playHeroClose(p,fromRect,src){
  const dy=(fromRect.top+fromRect.height/2)-(toRect.top+toRect.height/2);
  const sx=fromRect.width/toRect.width,sy=fromRect.height/toRect.height;
  fly.style.transform=`translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) scale(${sx.toFixed(4)},${sy.toFixed(4)})`;
- pic.style.visibility='hidden';
  document.body.appendChild(fly);
  void fly.offsetWidth;
- let cleaned=false;
- const cleanup=()=>{if(cleaned)return;cleaned=true;pic.style.visibility='';fly.remove()};
+ let cleaned=false,timer=0;
+ const revealCell=()=>{
+  if(heroClosingId===p.id)heroClosingId=null;
+  document.querySelector(`.g-cell[data-id="${p.id}"]`)?.classList.remove('hero-hidden');
+  cell.classList.remove('hero-hidden');
+ };
+ const cleanup=()=>{
+  if(cleaned)return;cleaned=true;
+  clearTimeout(timer);
+  if(heroAbort===abort)heroAbort=null;
+  revealCell();
+  requestAnimationFrame(()=>fly.remove());
+ };
+ const abort=()=>{
+  if(cleaned)return;cleaned=true;
+  clearTimeout(timer);
+  revealCell();
+  fly.remove();
+ };
+ heroAbort=abort;
  requestAnimationFrame(()=>{
+  if(cleaned)return;
   fly.classList.add('go-close');
   fly.style.transform='translate3d(0,0,0) scale(1,1)';
   fly.addEventListener('transitionend',cleanup,{once:true});
-  setTimeout(cleanup,265);
+  timer=setTimeout(cleanup,265);
  });
 }
 function view(next,opts={}){
@@ -302,9 +350,12 @@ function view(next,opts={}){
   pendingHeroOpen=captureThumbSource(current,opts.fromEl);
  }else if(prevMode==='loupe'&&next==='gallery'&&!opts.noAnim){
   const curImg=document.querySelector('.pane img');
-  if(curImg&&curImg.naturalWidth){closeRect=curImg.getBoundingClientRect();closeSrc=curImg.currentSrc||curImg.src}
+  const activeFly=document.querySelector('.hero-fly');
+  if(activeFly){closeRect=activeFly.getBoundingClientRect();closeSrc=activeFly.querySelector('img')?.src||''}
+  else if(curImg&&curImg.naturalWidth){closeRect=curImg.getBoundingClientRect();closeSrc=curImg.currentSrc||curImg.src}
   pendingHeroOpen=null;
  }else pendingHeroOpen=null;
+ cancelHeroAnim();
  cancelUpgrades();
  if(next==='compare'){
   if(visible.length<2)return notify('请先打开至少两张照片');
@@ -408,7 +459,7 @@ function filterShots(){
 chrome.webview.addEventListener('message',({data:m})=>{
  switch(m.type){
  case 'reset':{
-  cancelUpgrades();clearTimeout(refreshTimer);refreshTimer=null;folderKey='f'+m.key;
+  cancelHeroAnim();cancelUpgrades();clearTimeout(refreshTimer);refreshTimer=null;folderKey='f'+m.key;
   const v2=read('v2:'+folderKey);
   const old=v2||read(folderKey)||{};
   restore=old.current||'';
@@ -658,6 +709,8 @@ function toolbar(){
 function render(reveal=false){
  document.documentElement.dataset.theme=opt.theme;
  filterShots();$('previewSec').hidden=mode!=='gallery';sidebar();toolbar();status();inspect();
+ // Update filmstrip visibility BEFORE gallery/viewer so stageMain already has final height for FLIP hero rects.
+ filmstrip(reveal);
  if(!current){
   set('stageMain',`<div class="welcome">
    <div class="welcome-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-5 5-3-3-5 5"/></svg></div>
@@ -674,7 +727,6 @@ function render(reveal=false){
  }else if(mode==='gallery')gallery(reveal);
  else if(mode==='survey')surveyView();
  else viewer();
- filmstrip(reveal);
 }
 
 let positions=[],sectionHeaders=[],galleryReturn=null;
@@ -778,7 +830,7 @@ function paint(){
   }
   oldCards.delete(p.id);
   const isSel=selected.has(p),isPri=p===current;
-  el.className='g-cell'+(isSel?' selected':'')+(multi&&isSel?' multi-sel':'')+(isPri?' primary-sel':'')+(p.mark==='reject'?' is-reject':'');
+  el.className='g-cell'+(isSel?' selected':'')+(multi&&isSel?' multi-sel':'')+(isPri?' primary-sel':'')+(p.mark==='reject'?' is-reject':'')+(heroClosingId===p.id?' hero-hidden':'');
   el.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
   const stars=Math.max(0,Number(rating(p,'all'))||0);
   const i=p.info;

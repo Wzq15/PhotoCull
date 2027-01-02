@@ -461,6 +461,13 @@
 }
 
 /* ================= SHARED-ELEMENT FLIP MOTION, STAGE TRANSITIONS & TACTILE PULSES ================= */
+.pane.hero-hidden > img,
+.g-cell.hero-hidden > img,
+.g-cell.hero-hidden .g-meta,
+.g-cell.hero-hidden .q-tools {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
 .hero-fly {
   position: fixed; z-index: 220; pointer-events: none; overflow: hidden;
   border-radius: 5px; background: #0a0b0d;
