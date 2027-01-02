@@ -396,7 +396,16 @@ internal sealed partial class Studio
         await Wait("mode==='survey' && all('.sv-card').length===3");
         await Run("document.querySelector('.sv-remove').click()");
         await Wait("mode==='survey' && all('.sv-card').length===2");
-        await Run("view('gallery');select(shots[0],{})");
+        // Verify upgraded sort direction toggle, file-size sort, and RAW/pair format filter.
+        await Run("view('gallery');action('format-pair')");
+        await Wait("visible.length===1 && !!visible[0].pair && activeFilterCount()===1");
+        await Run("action('format-raw')");
+        await Wait("visible.length===1 && visible[0].raw");
+        await Run("action('resetFilters');$('sortBy').value='size';$('sortBy').onchange({target:$('sortBy')})");
+        await Wait("visible[0].bytes>=visible.at(-1).bytes");
+        await Run("action('sortDir')");
+        await Wait("visible[0].bytes<=visible.at(-1).bytes");
+        await Run("$('sortBy').value='name';$('sortBy').onchange({target:$('sortBy')});select(shots[0],{})");
         await Run("select(shots[3],{shiftKey:true});action('cat-0');action('color-2');action('rate5')");
         await Wait("shots.slice(0,4).every(p=>p.stars===5 && p.cat===cats[0] && p.color===2)");
         await Run("action('undo');action('cat-1')");

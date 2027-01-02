@@ -63,13 +63,19 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8L12 3L22 8L12 13ZM2 12L12 17L22 12M2 16L12 21L22 16"/></svg>
           <span>相似分组</span>
         </button>
-        <select id="sortBy" title="照片排序" aria-label="照片排序">
-          <option value="name">文件名</option>
-          <option value="date">拍摄时间</option>
-          <option value="high">技术评分（高到低）</option>
-          <option value="low">技术评分（低到高）</option>
-          <option value="stars">星级（高到低）</option>
-        </select>
+        <div class="sort-group" title="照片排序方式与升降序">
+          <select id="sortBy" aria-label="照片排序">
+            <option value="name">按名称</option>
+            <option value="date">按拍摄时间</option>
+            <option value="high">按分值（高→低）</option>
+            <option value="low">按分值（低→高）</option>
+            <option value="stars">按星级</option>
+            <option value="size">按文件体积</option>
+          </select>
+          <button type="button" class="btn icon sort-dir" id="btnSortDir" data-cmd="sortDir" title="切换正序 / 倒序">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><polyline points="19 12 12 19 5 12"/></svg>
+          </button>
+        </div>
         <button type="button" class="btn icon" id="btnUndo" title="撤销 (Ctrl+Z)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10h11a5 5 0 1 1 0 10H9"/><polyline points="7 6 3 10 7 14"/></svg>
         </button>
@@ -229,6 +235,9 @@
 
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Tactile Action Feedback Overlay (Lightroom / Capture One style micro-HUD) -->
+  <div class="action-hud" id="actionHud" aria-hidden="true"></div>
 
   <!-- Modal (Category / Batch Categories / Export / Colors / Notice) -->
   <div class="modal-bg" id="modalBg" role="dialog" aria-modal="true"><div class="modal" id="modalBox"></div></div>
