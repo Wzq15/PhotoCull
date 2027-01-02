@@ -72,10 +72,32 @@ internal static class Catalog
         return XDocument.Load(input, LoadOptions.PreserveWhitespace);
     }
 
-    public static IEnumerable<XObject> Ratings(XDocument doc)
+    // Browsing and export must agree on which asset owns the rating.
+    internal static (XElement Owner, XObject? Field, int? Stars) SidecarRating(XDocument doc)
     {
+        XNamespace rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        var containers=doc.Descendants(rdf+"RDF").Take(2).ToArray();
+        if(containers.Length!=1 || (containers[0]!=doc.Root &&
+            (containers[0].Parent!=doc.Root || doc.Root?.Name!=XName.Get("xmpmeta","adobe:ns:meta/"))))
+            throw new InvalidDataException("XMP 结构不明");
+
+        var descriptions=containers[0].Elements(rdf+"Description")
+            .Where(d=>string.IsNullOrEmpty((string?)d.Attribute(rdf+"about"))
+                && d.Attribute(rdf+"nodeID")==null && d.Attribute(rdf+"ID")==null);
         var key = XName.Get("Rating", Xmp);
-        return doc.Descendants().Attributes(key).Cast<XObject>().Concat(doc.Descendants(key));
+        var fields=doc.Descendants().Attributes(key).Cast<XObject>().Concat(doc.Descendants(key)).Take(2).ToArray();
+        if(fields.Length>1)throw new InvalidDataException("XMP 评分冲突");
+        if(fields.Length==0)
+            return (descriptions.FirstOrDefault() ?? throw new InvalidDataException("XMP 归属不明"),null,null);
+        var field=fields[0];
+        if(field.Parent is not {} owner || !descriptions.Contains(owner))
+            throw new InvalidDataException("XMP 评分归属不明");
+        var value=field switch {
+            XAttribute a => a.Value,
+            XElement e when !e.HasElements && e.Attributes().All(a=>a.IsNamespaceDeclaration) => e.Value,
+            _ => null
+        };
+        return (owner,field,Rating(value) ?? throw new InvalidDataException("XMP 评分或结构无效"));
     }
 
     public static Dictionary<string,string> ReadInfo(Shot s)
@@ -147,24 +169,10 @@ internal static class Catalog
         {
             try
             {
-                var field = Ratings(LoadSidecar(s.Sidecar)).SingleOrDefault();
-                if(field!=null) {
-                    XNamespace rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-                    var owner=field.Parent;
-                    var value=field switch {
-                        XAttribute a => a.Value,
-                        XElement e when !e.HasElements => e.Value,
-                        _ => null
-                    };
-                    if(owner?.Name!=rdf+"Description" || owner.Parent?.Name!=rdf+"RDF"
-                        || owner.Attribute(rdf+"ID")!=null || owner.Attribute(rdf+"nodeID")!=null
-                        || !string.IsNullOrEmpty((string?)owner.Attribute(rdf+"about"))
-                        || Rating(value) is not int stars)
-                        Put("error","XMP 评分或归属无效");
-                    else Put("side",stars.ToString());
-                }
+                Put("side",SidecarRating(LoadSidecar(s.Sidecar)).Stars?.ToString());
             }
-            catch(Exception) { Put("error","XMP 不可读或有多个评分"); }
+            catch(InvalidDataException e) { Put("error",e.Message); }
+            catch(Exception) { Put("error","XMP 不可读"); }
         }
         return info;
     }
