@@ -640,7 +640,10 @@ internal sealed partial class Studio
         await Wait("mode==='compare' && pin.id===window.s25[1].id && current.id===window.s25[2].id");
         // BUG 05 regression: entering similar group with gallery sortDir=-1 still defaults high->low, manual flip works,
         // and topPair always puts highest-scoring photo on the left (pin).
-        await Run("view('gallery');action('allAI');sortDir=-1;action('ai-0');");
+        // BUG 11: a group starts with its own order in the toolbar AND the menu.
+        await Run("view('gallery');action('allAI');action('setSort-name');action('sortDir');action('ai-0');$('btnSortMenu').click()");
+        await Wait("$('sortBy').value==='high' && !$('btnSortDir').classList.contains('flipped') && !!document.querySelector('#ctxMenu .active[data-cmd=setSort-high]') && $('ctxMenu').querySelector('.ctx-title').textContent.includes('默认方向')");
+        await Run("closeMenu()");
         await Wait("visible.map(p=>p.id).join(',')===[window.s25[1],window.s25[2],window.s25[0]].map(p=>p.id).join(',')");
         await Run("action('sortDir')");
         await Wait("visible.map(p=>p.id).join(',')===[window.s25[0],window.s25[2],window.s25[1]].map(p=>p.id).join(',')");
@@ -685,8 +688,17 @@ internal sealed partial class Studio
         await Wait("shots.length===2 && !loading && indexed && shots[0].cat==='跨目录类' && cats.includes('跨目录类') && shots[0].color===2");
         await Run("select(shots[0],{});action('rate5')");
         await Wait("shots[0].stars===5 && shots[0].cat==='跨目录类'");
+        // BUG 10: the parent folder already has a saved palette. Its stale copy must not win.
+        await Wait("painted(shots[0])==='#50bfca'");
+        await Run("action('edit-0');document.querySelectorAll('input[name=catColor]')[3].click();action('saveCat')");
+        await Wait("painted(shots[0])===autoColors[3]");
         await LoadFolder(b02Parent);
         await Wait("shots.length===2 && !loading && indexed && shots[0].cat==='跨目录类' && shots[0].stars===5 && shots[0].color===2");
+
+        await Wait("painted(shots[0])===autoColors[3] && read('v2:catColors')['跨目录类']===autoColors[3]");
+        await Run("action('edit-0');document.querySelectorAll('input[name=catColor]')[1].click();action('saveCat')");
+        await LoadFolder(b02Child);
+        await Wait("!loading && indexed && painted(shots[0])===autoColors[1] && shots[0].color===2 && shots[0].stars===5");
 
         // BUG 04 regression: cross-folder Shift range selection and arrow navigation strictly follow on-screen gallery section order.
         var b04Root=Path.Combine(dir,"bug04");
@@ -716,6 +728,30 @@ internal sealed partial class Studio
         await Wait("selected.size===2 && selected.has(window.b4.a1) && selected.has(window.b4.a2) && !selected.has(window.b4.b1)");
         await Run("select(window.b4.a1,{});action('next')");
         await Wait("current===window.b4.a2");
+
+        // BUG 08: advancing across a folded section must never mark a hidden card.
+        var b08C=Directory.CreateDirectory(Path.Combine(b04Root,"C")).FullName;
+        File.Copy(Path.Combine(subset,"frame05.jpg"),Path.Combine(b08C,"c1.jpg"),true);
+        await LoadFolder(b04Root);
+        await Wait("!loading && indexed && shots.length===5 && all('[data-secfold]').length===3");
+        await Run("""
+            window.foldDir=d=>document.querySelector('[data-secfold="'+d+'"]').click();
+            shots.forEach(p=>change(p,{stars:p.folder==='B'?3:1,cat:'',mark:''}));
+            action('setSort-name');select(shots[1],{});window.foldDir('B');action('reject',{shiftKey:true});
+            """);
+        await Wait("current.name==='c1.jpg' && selected.size===1 && selected.has(current) && positions.length===3");
+        await Run("action('pick');action('export')");
+        await Wait("shots.filter(p=>p.folder==='B').every(p=>!p.mark) && $('scope').scopes[0][1].map(p=>p.name).join()==='c1.jpg'");
+        await Run("action('close');action('prev')");
+        await Wait("current.name==='a2.jpg'");
+
+        // BUG 09: the single-section layout has no headers. Its displayed cards are selectable.
+        await Run("action('exact-3');action('selectAll')");
+        await Wait("positions.length===2 && selected.size===2 && positions.every(x=>selected.has(x.p)&&x.p.folder==='B')");
+        await Run("action('exact-3');window.foldDir('A');window.foldDir('C');action('next');action('selectAll');action('pick')");
+        await Wait("!current && !selected.size && !positions.length && all('[data-secfold]').length===3 && shots.filter(isKept).length===1");
+        await Run("window.foldDir('B');action('selectAll')");
+        await Wait("current.folder==='B' && selected.size===2 && positions.length===2");
 
         // Reload subset before Issue #26 regression so shots[0..1] match original expectations.
         await LoadFolder(subset);
