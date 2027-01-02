@@ -21,7 +21,7 @@ internal sealed class FineScoring : IDisposable
 
     static byte[] Copy(BitmapSource source,Int32Rect rect)
     {
-        var rgb=new FormatConvertedBitmap(source,PixelFormats.Rgb24,null,0);
+        var rgb=source.Format==PixelFormats.Rgb24?source:new FormatConvertedBitmap(source,PixelFormats.Rgb24,null,0);
         var bytes=new byte[checked(rect.Width*rect.Height*3)];
         rgb.CopyPixels(rect,bytes,rect.Width*3,0);
         return bytes;

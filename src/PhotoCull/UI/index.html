@@ -34,6 +34,10 @@
       <div class="tb-center" id="topCenter"></div>
 
       <div class="tb-right">
+        <div class="mode-seg" id="layoutSeg" title="切换紧凑网格与瀑布流 (V)">
+          <button type="button" class="active" data-cmd="layout-grid">网格</button>
+          <button type="button" data-cmd="layout-waterfall">瀑布流</button>
+        </div>
         <button class="btn" data-cmd="groupToggle" id="groupToggle"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8L12 3L22 8L12 13ZM2 12L12 17L22 12M2 16L12 21L22 16"/></svg>相似分组</button>
         <select id="sortBy" title="照片排序" aria-label="照片排序">
           <option value="name">文件名</option><option value="date">拍摄时间</option>
@@ -62,6 +66,14 @@
     <div class="workspace">
       <!-- Left Navigator -->
       <aside class="sidebar" id="leftPanel">
+        <div class="panel-sec" id="folderSec">
+          <div class="sec-head"><span>文件夹</span><button id="btnSubfolders" class="btn" data-cmd="toggleSubfolders" title="切换是否递归扫描子文件夹">含子目录</button></div>
+          <div class="ftree" id="folderList"></div>
+        </div>
+        <div class="panel-sec">
+          <div class="sec-head"><span>初筛状态</span></div>
+          <div class="nav-list" id="markList"></div>
+        </div>
         <div class="panel-sec">
           <div class="sec-head"><span>分类</span><button id="btnAddCat" class="btn">＋ 新建</button></div>
           <div class="nav-list" id="catList"></div>
