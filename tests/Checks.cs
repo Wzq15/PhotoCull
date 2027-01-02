@@ -161,6 +161,9 @@ internal static class Checks
             Check(i["partner"]=="4" && i["side"]=="3","EXIF and XMP");
             Check(Pictures.Render(s,480).Length>100,"thumbnail");
             Check(Pictures.Render(s,0).Length>100,"LibRaw synthetic DNG");
+            var fullRawBmp=Raw.Read(s.Primary.FullName,0);
+            var fullRawLuma=Raw.MeasureBitmapLuma(fullRawBmp);
+            Check(fullRawBmp.PixelWidth==960&&fullRawLuma.P50>=0.05,"calibrated RAW decode not exposure-crushed");
             var heSmoke=Raw.ReadHe(s.Primary.FullName,default);
             Check(heSmoke.PixelWidth==960&&heSmoke.PixelHeight==640,"HE DLL loaded, native ABI and pixels");
             CheckReleaseCases(s,dir);
@@ -239,6 +242,26 @@ internal static class Checks
                 foreach(string dev in new[]{"npu","gpu"}){
                     var result=AnalyzeShots(photos,"analyze",dev).job;
                     Check(result.skipped==0,dev+" resolved to "+result.device);
+                }
+            }
+            if(Environment.GetEnvironmentVariable("PHOTOCULL_TEST_RAW_DIR") is {} rawDir && Directory.Exists(rawDir)){
+                var raws=Catalog.Scan(rawDir,default,true).Where(x=>Catalog.IsRaw(x.Primary)).ToArray();
+                Check(raws.Length>=5,"multi-brand RAW corpus discovered ("+raws.Length+")");
+                foreach(var r in raws){
+                    var meta=Catalog.ReadInfo(r);
+                    Check(meta.ContainsKey("camera")||meta.ContainsKey("width"),"RAW metadata "+r.Primary.Name);
+                    var fullBmp=Raw.Read(r.Primary.FullName,0);
+                    Check(Math.Max(fullBmp.PixelWidth,fullBmp.PixelHeight)>=3000,"RAW full sensor "+r.Primary.Name+" "+fullBmp.PixelWidth+"x"+fullBmp.PixelHeight);
+                    try {
+                        var embBmp=Raw.Read(r.Primary.FullName,-1);
+                        var embL=Raw.MeasureBitmapLuma(embBmp);
+                        var fullL=Raw.MeasureBitmapLuma(fullBmp);
+                        double ev=Math.Log2(Math.Max(fullL.P50,1e-4)/Math.Max(embL.P50,1e-4));
+                        Check(Math.Abs(ev)<=0.65,$"RAW exposure match {r.Primary.Name} ({ev:+0.00;-0.00} EV)");
+                    } catch(InvalidDataException) {
+                        var fullL=Raw.MeasureBitmapLuma(fullBmp);
+                        Check(fullL.P50>=0.02,$"RAW fallback exposure {r.Primary.Name} (linP50={fullL.P50:0.000})");
+                    }
                 }
             }
             if(args.Length==1)return 0;
@@ -353,7 +376,13 @@ internal sealed partial class Studio
         await Run("action('unmark');action('markFilter-all');action('layout-waterfall')");
         await Wait("$('wall').classList.contains('waterfall')");
         await Run("action('layout-grid')");
-        await Wait("!$ ('wall').classList.contains('waterfall')".Replace("$ (","$("));
+        await Wait("!$('wall').classList.contains('waterfall')");
+        // Verify Fusion Survey (N) multi-photo elimination mode & Scheme C inline filter pills.
+        await Run("select(shots[0],{});select(shots[2],{shiftKey:true});action('survey')");
+        await Wait("mode==='survey' && all('.sv-card').length===3");
+        await Run("document.querySelector('.sv-remove').click()");
+        await Wait("mode==='survey' && all('.sv-card').length===2");
+        await Run("view('gallery');select(shots[0],{})");
         await Run("select(shots[3],{shiftKey:true});action('cat-0');action('color-2');action('rate5')");
         await Wait("shots.slice(0,4).every(p=>p.stars===5 && p.cat===cats[0] && p.color===2)");
         await Run("action('undo');action('cat-1')");

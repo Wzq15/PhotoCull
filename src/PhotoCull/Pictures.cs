@@ -310,6 +310,8 @@ internal static class Pictures
 
 internal static class Raw
 {
+    internal readonly record struct PreviewLuma(double P50, double P75);
+
     const string Dll = "libraw.dll";
     [DllImport(Dll)] static extern nint libraw_init(uint flags);
     [DllImport(Dll, CharSet = CharSet.Unicode, ExactSpelling = true)] static extern int libraw_open_wfile(nint c, string name);
@@ -322,6 +324,7 @@ internal static class Raw
     [DllImport(Dll)] static extern void libraw_set_user_mul(nint c, int index, float val);
     [DllImport(Dll)] static extern void libraw_set_no_auto_bright(nint c, int value);
     [DllImport(Dll)] static extern void libraw_set_output_color(nint c, int value);
+    [DllImport(Dll)] static extern void libraw_set_output_bps(nint c, int value);
     [DllImport(Dll)] static extern void libraw_set_gamma(nint c, int index, float value);
     [DllImport(Dll)] static extern void libraw_set_highlight(nint c, int value);
     [DllImport(Dll)] static extern int libraw_dcraw_process(nint c);
@@ -337,21 +340,88 @@ internal static class Raw
         const string Library = "libraw_he.dll";
         [DllImport(Library)] internal static extern nint libraw_init(uint flags);
         [DllImport(Library, CharSet = CharSet.Unicode, ExactSpelling = true)] internal static extern int libraw_open_wfile(nint c, string name);
+        [DllImport(Library)] internal static extern int libraw_unpack_thumb(nint c);
         [DllImport(Library)] internal static extern int libraw_unpack(nint c);
         [DllImport(Library)] internal static extern float libraw_get_cam_mul(nint c, int index);
         [DllImport(Library)] internal static extern void libraw_set_user_mul(nint c, int index, float val);
         [DllImport(Library)] internal static extern void libraw_set_no_auto_bright(nint c, int value);
         [DllImport(Library)] internal static extern void libraw_set_output_color(nint c, int value);
+        [DllImport(Library)] internal static extern void libraw_set_output_bps(nint c, int value);
         [DllImport(Library)] internal static extern void libraw_set_gamma(nint c, int index, float value);
         [DllImport(Library)] internal static extern void libraw_set_highlight(nint c, int value);
         [DllImport(Library)] internal static extern int libraw_dcraw_process(nint c);
+        [DllImport(Library)] internal static extern nint libraw_dcraw_make_mem_thumb(nint c, out int error);
         [DllImport(Library)] internal static extern nint libraw_dcraw_make_mem_image(nint c, out int error);
         [DllImport(Library)] internal static extern void libraw_dcraw_clear_mem(nint p);
         [DllImport(Library)] internal static extern void libraw_close(nint c);
     }
 
-    // Apply camera as-shot WB, disable dcraw auto-brightening, and use standard sRGB gamma
-    // so full-size RAW rendering stays faithful to the camera preview without sudden color shifts.
+    static double SrgbToLinear(double x) =>
+        x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4);
+
+    static double LinearToSrgb(double x)
+    {
+        x = Math.Clamp(x, 0.0, 1.0);
+        return x <= 0.0031308 ? 12.92 * x : 1.055 * Math.Pow(x, 1.0 / 2.4) - 0.055;
+    }
+
+    static PreviewLuma? TryMeasurePreview(nint c, bool he)
+    {
+        try
+        {
+            int rc = he ? NikonHe.libraw_unpack_thumb(c) : libraw_unpack_thumb(c);
+            if (rc != 0) return null;
+            nint p = he ? NikonHe.libraw_dcraw_make_mem_thumb(c, out int err) : libraw_dcraw_make_mem_thumb(c, out err);
+            if (p == 0) return null;
+            try
+            {
+                var preview = Decode(p, 200, err, he, target: null, ownsMemory: false);
+                return MeasureBitmapLuma(preview);
+            }
+            finally
+            {
+                if (he) NikonHe.libraw_dcraw_clear_mem(p);
+                else libraw_dcraw_clear_mem(p);
+            }
+        }
+        catch (Exception e) when (Pictures.ImageFailure(e))
+        {
+            return null;
+        }
+    }
+
+    internal static PreviewLuma MeasureBitmapLuma(BitmapSource bmp)
+    {
+        BitmapSource src = bmp.Format == PixelFormats.Bgr24 || bmp.Format == PixelFormats.Rgb24
+            ? bmp : new FormatConvertedBitmap(bmp, PixelFormats.Rgb24, null, 0);
+        bool isBgr = src.Format == PixelFormats.Bgr24;
+        int w = src.PixelWidth, h = src.PixelHeight;
+        int stride = w * 3;
+        var pixels = new byte[stride * h];
+        src.CopyPixels(pixels, stride, 0);
+        int stepY = Math.Max(1, h / 96), stepX = Math.Max(1, w / 96);
+        var vals = new List<double>((h / stepY + 1) * (w / stepX + 1));
+        for (int y = 0; y < h; y += stepY)
+        {
+            int rowOff = y * stride;
+            for (int x = 0; x < w; x += stepX)
+            {
+                int i = rowOff + x * 3;
+                double r = (isBgr ? pixels[i + 2] : pixels[i]) / 255.0;
+                double g = pixels[i + 1] / 255.0;
+                double b = (isBgr ? pixels[i] : pixels[i + 2]) / 255.0;
+                vals.Add(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            }
+        }
+        vals.Sort();
+        if (vals.Count == 0) return new PreviewLuma(0.5, 0.75);
+        double p50 = vals[vals.Count / 2];
+        double p75 = vals[(int)(vals.Count * 0.75)];
+        return new PreviewLuma(SrgbToLinear(p50), SrgbToLinear(p75));
+    }
+
+    // Apply camera as-shot WB, highlight=0 (prevents LibRaw's 1/max(wb) exposure crush),
+    // and 16-bit linear output so post-process tone calibration runs at full sensor precision.
     static void ConfigureColor(nint c, bool he)
     {
         float m0 = he ? NikonHe.libraw_get_cam_mul(c, 0) : libraw_get_cam_mul(c, 0);
@@ -380,21 +450,23 @@ internal static class Raw
         {
             NikonHe.libraw_set_no_auto_bright(c, 1);
             NikonHe.libraw_set_output_color(c, 1);
-            NikonHe.libraw_set_gamma(c, 0, 1f / 2.4f);
-            NikonHe.libraw_set_gamma(c, 1, 12.92f);
-            NikonHe.libraw_set_highlight(c, 2);
+            NikonHe.libraw_set_output_bps(c, 16);
+            NikonHe.libraw_set_gamma(c, 0, 1f);
+            NikonHe.libraw_set_gamma(c, 1, 1f);
+            NikonHe.libraw_set_highlight(c, 0);
         }
         else
         {
             libraw_set_no_auto_bright(c, 1);
             libraw_set_output_color(c, 1);
-            libraw_set_gamma(c, 0, 1f / 2.4f);
-            libraw_set_gamma(c, 1, 12.92f);
-            libraw_set_highlight(c, 2);
+            libraw_set_output_bps(c, 16);
+            libraw_set_gamma(c, 0, 1f);
+            libraw_set_gamma(c, 1, 1f);
+            libraw_set_highlight(c, 0);
         }
     }
 
-    internal static BitmapSource ReadHe(string file, CancellationToken token)
+    internal static BitmapSource ReadHe(string file, CancellationToken token, PreviewLuma? target = null)
     {
         token.ThrowIfCancellationRequested();
         var c = NikonHe.libraw_init(0);
@@ -404,6 +476,7 @@ internal static class Raw
             int result = Check(NikonHe.libraw_open_wfile(c, file));
             if (result != 0) throw new InvalidDataException($"LibRaw HE open {result}");
             token.ThrowIfCancellationRequested();
+            target ??= TryMeasurePreview(c, he: true);
             result = Check(NikonHe.libraw_unpack(c));
             if (result != 0) throw new InvalidDataException($"LibRaw HE unpack {result}");
             token.ThrowIfCancellationRequested();
@@ -412,7 +485,7 @@ internal static class Raw
             if (result != 0) throw new InvalidDataException($"LibRaw HE process {result}");
             token.ThrowIfCancellationRequested();
             var memory = NikonHe.libraw_dcraw_make_mem_image(c, out int status);
-            return Decode(memory, 0, status, true);
+            return Decode(memory, 0, status, he: true, target: target);
         }
         finally { NikonHe.libraw_close(c); }
     }
@@ -441,6 +514,7 @@ internal static class Raw
                 height = libraw_get_iheight(c);
             }
             token.ThrowIfCancellationRequested();
+            PreviewLuma? target = null;
             if (limit != 0 && Check(libraw_unpack_thumb(c)) == 0)
             {
                 try
@@ -448,14 +522,16 @@ internal static class Raw
                     token.ThrowIfCancellationRequested();
                     var preview = Decode(libraw_dcraw_make_mem_thumb(c, out int error), limit, error);
                     if (Math.Max(preview.PixelHeight, preview.PixelWidth) >= Math.Min(1024, limit / 2)) return preview;
+                    target = MeasureBitmapLuma(preview);
                 }
                 catch (Exception e) when (Pictures.ImageFailure(e)) { }
             }
             token.ThrowIfCancellationRequested();
             if (limit < 0) throw new InvalidDataException("无内嵌预览");
+            if (limit == 0) target = TryMeasurePreview(c, he: false);
             if (Path.GetExtension(file).Equals(".nef", StringComparison.OrdinalIgnoreCase) &&
                Marshal.PtrToStringAnsi(libraw_unpack_function_name(c)) == "nikon_he_load_raw()")
-                return ReadHe(file, token);
+                return ReadHe(file, token, target);
             int unpack = Check(libraw_unpack(c));
             if (unpack != 0) throw new InvalidDataException($"LibRaw unpack {unpack}");
             token.ThrowIfCancellationRequested();
@@ -463,7 +539,7 @@ internal static class Raw
             int process = Check(libraw_dcraw_process(c));
             if (process != 0) throw new InvalidDataException($"LibRaw process {process}");
             token.ThrowIfCancellationRequested();
-            return Decode(libraw_dcraw_make_mem_image(c, out int status), limit, status);
+            return Decode(libraw_dcraw_make_mem_image(c, out int status), limit, status, he: false, target: target);
         }
         catch (Exception ex) when (limit == 0 && width > 0 && height > 0 && Pictures.ImageFailure(ex))
         {
@@ -494,7 +570,81 @@ internal static class Raw
         finally { libraw_close(c); }
     }
 
-    static BitmapSource Decode(nint p, int limit, int status, bool he = false)
+    static byte[] BuildCalibratedLut(double gain)
+    {
+        var lut = new byte[65536];
+        const double knee = 0.72;
+        const double span = 1.0 - knee;
+        bool shoulder = gain > 1.05;
+        for (int i = 0; i < 65536; i++)
+        {
+            double lin = (i / 65535.0) * gain;
+            if (shoulder && lin > knee)
+            {
+                double over = lin - knee;
+                lin = knee + span * (over / (over + span));
+            }
+            lut[i] = (byte)Math.Clamp((int)Math.Round(LinearToSrgb(lin) * 255.0), 0, 255);
+        }
+        return lut;
+    }
+
+    static BitmapSource Decode16Calibrated(nint dataPtr, int w, int h, PreviewLuma? target)
+    {
+        int rowSamples = w * 3;
+        long rowBytes = rowSamples * 2L;
+        var rowBuf = new short[rowSamples];
+
+        // Sample ~96x96 grid in linear light (<0.5 ms) to match embedded camera preview exposure.
+        int stepY = Math.Max(1, h / 96), stepX = Math.Max(1, w / 96);
+        var vals = new List<double>((h / stepY + 1) * (w / stepX + 1));
+        for (int y = 0; y < h; y += stepY)
+        {
+            Marshal.Copy(dataPtr + (nint)(y * rowBytes), rowBuf, 0, rowSamples);
+            for (int x = 0; x < w; x += stepX)
+            {
+                int i = x * 3;
+                double r = (ushort)rowBuf[i] / 65535.0;
+                double g = (ushort)rowBuf[i + 1] / 65535.0;
+                double b = (ushort)rowBuf[i + 2] / 65535.0;
+                vals.Add(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            }
+        }
+        vals.Sort();
+        double gain = 1.0;
+        if (vals.Count > 0)
+        {
+            if (target is { } t)
+            {
+                double r50 = Math.Max(vals[vals.Count / 2], 0.004);
+                double r75 = Math.Max(vals[(int)(vals.Count * 0.75)], 0.008);
+                double t50 = Math.Max(t.P50, 0.004);
+                double t75 = Math.Max(t.P75, 0.008);
+                gain = Math.Exp(0.55 * Math.Log(t50 / r50) + 0.45 * Math.Log(t75 / r75));
+                gain = Math.Clamp(gain, 0.65, 8.0);
+            }
+            else
+            {
+                double p98 = vals[Math.Min(vals.Count - 1, (int)(vals.Count * 0.985))];
+                if (p98 >= 0.015) gain = Math.Clamp(0.85 / p98, 0.80, 5.0);
+            }
+        }
+
+        var lut = BuildCalibratedLut(gain);
+        var rgb8 = new byte[checked(w * h * 3)];
+        int dst = 0;
+        for (int y = 0; y < h; y++)
+        {
+            Marshal.Copy(dataPtr + (nint)(y * rowBytes), rowBuf, 0, rowSamples);
+            for (int x = 0; x < rowSamples; x++)
+                rgb8[dst++] = lut[(ushort)rowBuf[x]];
+        }
+        var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Rgb24, null, rgb8, rowSamples);
+        if (bmp.CanFreeze) bmp.Freeze();
+        return bmp;
+    }
+
+    static BitmapSource Decode(nint p, int limit, int status, bool he = false, PreviewLuma? target = null, bool ownsMemory = true)
     {
         if (p == 0) { Check(status); throw new InvalidDataException(); }
         try
@@ -507,7 +657,11 @@ internal static class Raw
                 Marshal.Copy(p + 16, jpg, 0, size);
                 return Pictures.Read(new MemoryStream(jpg), limit);
             }
-            if (Marshal.ReadInt16(p, 8) != 3 || Marshal.ReadInt16(p, 10) != 8 || size != w * (long)h * 3)
+            short colors = Marshal.ReadInt16(p, 8), bits = Marshal.ReadInt16(p, 10);
+            if (colors != 3 || w <= 0 || h <= 0) throw new InvalidDataException();
+            if (bits == 16 && size == w * (long)h * 6)
+                return Decode16Calibrated(p + 16, w, h, target);
+            if (bits != 8 || size != w * (long)h * 3)
                 throw new InvalidDataException();
             var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Rgb24, null, p + 16, size, w * 3);
             if (bmp.CanFreeze) bmp.Freeze();
@@ -515,8 +669,11 @@ internal static class Raw
         }
         finally
         {
-            if (he) NikonHe.libraw_dcraw_clear_mem(p);
-            else libraw_dcraw_clear_mem(p);
+            if (ownsMemory)
+            {
+                if (he) NikonHe.libraw_dcraw_clear_mem(p);
+                else libraw_dcraw_clear_mem(p);
+            }
         }
     }
 }
