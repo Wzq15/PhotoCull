@@ -38,7 +38,7 @@ const bindings={
  filter:['属性筛选','\\'],theme:['切换主题','T'],settings:['设置','Ctrl+,'],open:['打开目录','Ctrl+O'],
  actual:['原始尺寸 / 适应','Space']
 };
-const defaults={theme:'dark',layout:'waterfall',gridWidth:285,folded:['groupList','starInfo','eyeInfo','fileInfo'],advance:false,film:true,hud:true,catRail:false,lockZoom:false,ai:true,xmp:false,preload:true,memory:96,keys:{},device:'cpu',scheme:'num',auto:true,preview:true,center:false,turn:false,cameraFirst:false,sync:true,marks:false};
+const defaults={theme:'dark',layout:'waterfall',gridWidth:285,folded:['qualityList','eyesList','groupList','starInfo','eyeInfo','fileInfo'],advance:false,film:true,hud:true,catRail:false,lockZoom:false,ai:true,xmp:false,preload:true,memory:96,keys:{},device:'auto',scheme:'num',auto:true,preview:true,center:false,turn:false,cameraFirst:false,sync:true,marks:false};
 const read=k=>JSON.parse(localStorage.getItem(k)||'null');
 let opt={...defaults,...read('options')};
 let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',current,anchor,pin;
@@ -342,7 +342,8 @@ chrome.webview.addEventListener('message',({data:m})=>{
  case 'analysis':
   if(job?.run!==m.run)break;
   if(m.kind==='analyze'){
-   clearGroups();analysis=m;burst=true;groupSortOverride=false;
+   const jobScope=job.scope||'';
+   clearGroups();analysis={...m,scope:jobScope};burst=true;groupSortOverride=false;
    if(opt.folded.includes('aiList'))action('fold-aiList');
   }
   if(m.kind==='score'){
@@ -467,8 +468,11 @@ function status(){
  $('btnExport').disabled=!indexed||exporting||!shots.length;
  if(!exporting)$('btnExport').querySelector('span').textContent='导出';
 }
+function folderShots(){
+ return folderFilter?shots.filter(p=>matchFolder(p,folderFilter)):shots;
+}
 function renderInlineFilters(){
- const show=mode==='gallery'&&shots.length>0&&($('leftPanel').classList.contains('collapsed')||opt.layout==='grid');
+ const show=mode==='gallery'&&shots.length>0&&$('leftPanel').classList.contains('collapsed');
  if(!show){set('inlineFilters','');return}
  const catIdx=cats.indexOf(tag);
  set('inlineFilters',
@@ -501,22 +505,26 @@ function toolbar(){
   :btn('gallery','返回画廊')+btn('film','胶片条',opt.film)+(mode==='loupe'?btn('hud','信息',opt.hud):''));
 
  set('galleryTools',current?`${opt.marks&&inGrid?'<div class="tools">'+colorButtons()+'</div>':''}
-  <div class="tools">${btn('pick','✓ 保留',current.mark==='pick')}${btn('reject','✕ 淘汰',current.mark==='reject')}</div>
-  <div class="v-sep"></div>
-  <div class="tools">${[1,2,3,4,5].map(i=>`<button type="button" class="star-btn ${i<=Number(rating(current,'all'))?'on':''}" data-cmd="rate${i}">★</button>`).join('')}${inGrid?btn('rate0','清星'):''}</div>
-  <div class="v-sep"></div>
+  <div class="pill-grp">${btn('pick','✓ 保留',current.mark==='pick')}${btn('reject','✕ 淘汰',current.mark==='reject')}</div>
+  <div class="pill-grp">${[1,2,3,4,5].map(i=>`<button type="button" class="star-btn ${i<=Number(rating(current,'all'))?'on':''}" data-cmd="rate${i}">★</button>`).join('')}${inGrid?btn('rate0','清星'):''}</div>
   <button type="button" class="btn categoryBtn" data-cmd="rail">${dot(painted(current))} ${esc(current.cat||'分类')} ⌄</button>
-  ${inGrid?'':`<div class="v-sep"></div><div class="tools">${btn('minus','−')}<input type="range" id="zoom" min="100" max="${maxSlider}" value="${Math.round(curZ*100)}">${btn('plus','＋')}<span id="percent">${Math.round(curZ*100)}%</span>${btn('fit','适应')}${btn('actual','1:1')}</div>`}`:'');
+  ${inGrid?'':`<div class="pill-grp">${btn('minus','−')}<input type="range" id="zoom" min="100" max="${maxSlider}" value="${Math.round(curZ*100)}">${btn('plus','＋')}<span id="percent">${Math.round(curZ*100)}%</span>${btn('fit','适应')}${btn('actual','1:1')}</div>`}`:'');
 }
 function render(reveal=false){
  document.documentElement.dataset.theme=opt.theme;
  filterShots();$('previewSec').hidden=mode!=='gallery';sidebar();toolbar();status();inspect();
  if(!current){
   set('stageMain',`<div class="welcome">
-   <svg class="welcome-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-5 5-3-3-5 5"/></svg>
+   <div class="welcome-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-5 5-3-3-5 5"/></svg></div>
    <h2>${loading?'正在读取照片…':shots.length?'没有符合条件的照片':folderKey?'这里没有可识别的照片':'从一组照片开始'}</h2>
-   <p>${shots.length?'试试清除当前筛选条件':'从存储卡或硬盘直接浏览，标记不会改动原片。'}</p>
+   <p>${shots.length?'试试清除当前筛选条件，或切换到其他文件夹':'直接读取存储卡或本地照片目录，所有初筛、分类与改星均不改动原片。'}</p>
    <button type="button" class="btn primary" data-cmd="${shots.length?'resetFilters':'open'}">${shots.length?'清除筛选':'打开照片文件夹'}</button>
+   <div class="welcome-hints">
+    <span class="welcome-hint"><span class="key-chip">Ctrl+O</span>打开目录</span>
+    <span class="welcome-hint"><span class="key-chip">V</span>瀑布流 / 网格</span>
+    <span class="welcome-hint"><span class="key-chip">P / X</span>保留 / 淘汰</span>
+    <span class="welcome-hint"><span class="key-chip">Ctrl+,</span>设置</span>
+   </div>
    <small>RAW · JPEG · TIFF · PNG · WebP</small></div>`);
  }else if(mode==='gallery')gallery(reveal);
  else if(mode==='survey')surveyView();
@@ -547,7 +555,7 @@ function gallery(reveal){
 }
 function layout(){
  if(!$('scroll'))return;
- const width=$('scroll').clientWidth-20,gap=8;
+ const width=$('scroll').clientWidth-24,gap=10;
  const n=Math.max(1,Math.round((width+gap)/(opt.gridWidth+gap)));
  const dense=['leftPanel','rightPanel'].every(id=>$(id).classList.contains('collapsed'));
  const isWf=opt.layout==='waterfall';
@@ -563,7 +571,7 @@ function layout(){
  }
  const useSections=folderMap.size>1||(folderFilter&&folderMap.size===1);
  positions=[];sectionHeaders=[];
- let cursorY=10;
+ let cursorY=12;
 
  const placeBlock=(items,startY)=>{
   if(isWf){
@@ -572,14 +580,14 @@ function layout(){
     let best=0;
     for(let c=1;c<n;c++)if(heights[c]<heights[best]-0.5)best=c;
     const h=Math.max(70,Math.round(w/(p.ratio||1.5)));
-    positions.push({p,x:10+best*(w+gap),y:heights[best],w,h});
+    positions.push({p,x:12+best*(w+gap),y:heights[best],w,h});
     heights[best]+=h+gap;
    }
    return Math.max(...heights,startY);
   }
-  const h=Math.round(w/1.5)+44;
+  const h=Math.round(w/1.5)+46;
   items.forEach((p,i)=>{
-   positions.push({p,x:10+(i%n)*(w+gap),y:startY+Math.floor(i/n)*(h+gap),w,h});
+   positions.push({p,x:12+(i%n)*(w+gap),y:startY+Math.floor(i/n)*(h+gap),w,h});
   });
   return startY+Math.ceil(items.length/n)*(h+gap);
  };
@@ -723,7 +731,7 @@ function inspect(){
   '<div class="score-error">'+esc(failed)+(q?'，保留上次分数':'')+'</div>':'')+
   (q?`<div class="tq-head"><div class="tq-big">${q.embedded?'≈':''}${q.score}<small>/ 100</small></div>${p.group!=null?`<span class="tq-rank">组内第 ${p.rank} / ${analysis.groups[p.group].ids.length} 名</span>`:''}</div>
    <div class="tq-bars">${[['清晰度',q.detail],['画质',q.natural],['曝光',q.exposure],['噪声控制',q.noise]].map(([name,n])=>
-    `<div class="tq-row"><span>${name}</span><div class="tq-track"><div class="tq-fill" style="width:${n}%"></div></div><span class="tq-val">${n}</span></div>`).join('')}</div>
+    `<div class="tq-row"><span>${name}</span><div class="tq-track"><div class="tq-fill ${n>=85?'hi':n<65?'lo':''}" style="width:${n}%"></div></div><span class="tq-val">${n}</span></div>`).join('')}</div>
    <div class="hint">${q.embedded?'内嵌预览估分 · ':q.paired?'配对 JPEG · ':'原图 · '}${q.subject?'主体区域':'多区域采样'}</div>`
    :(p.group!=null?kv('相似组 '+(+p.group+1),scoring?'评分中':failed?'评分失败':'未评分'):''))+
   (opt.ai?btn('score',(failed?'重新评分':'精细评分')+' · '+selected.size)+(p.group!=null?btn('scoreGroup','整组评分'):''):''));
@@ -1142,11 +1150,18 @@ function aiSidebar(){
   btn('score','精细评分 · '+selected.size));
  // Keep the scroll container and row nodes when only the selection changes.
  const list=$('aiList');
- if(list.model!==a){
-  list.model=a;
-  set('aiList',a?`<div class="hint">${a.groups.length} 组 · 跳过 ${a.skipped} · ${esc(a.device)}</div>
+ const scopeCmd=folderFilter?'analyzeFolder':'analyze';
+ const scopeLabel=folderFilter?`快速分组 · 当前目录 (${folderShots().length})`:'快速分组';
+ const rerunLabel=folderFilter?`重新分组 · 当前目录 (${folderShots().length})`:'重新分组';
+ const modelKey=a?a:scopeLabel;
+ if(list.model!==modelKey){
+  list.model=modelKey;
+  set('aiList',a?`<div class="hint">${a.scope?esc(a.scope)+' · ':''}${a.groups.length} 组 · 跳过 ${a.skipped} · ${esc(a.device)}</div>
    <div class="aiGroups">${a.groups.map((g,i)=>row('ai-'+i,'相似组 '+(i+1),g.ids.length,false)).join('')}</div>
-   <div id="groupActions"></div>`+btn('analyze','重新分组'):btn('analyze','快速分组'));
+   <div id="groupActions"></div>`+btn(scopeCmd,rerunLabel):btn(scopeCmd,scopeLabel));
+ }else if(a){
+  const rerunBtn=list.querySelector('[data-cmd=analyze],[data-cmd=analyzeFolder]');
+  if(rerunBtn){rerunBtn.dataset.cmd=scopeCmd;rerunBtn.textContent=rerunLabel}
  }
  if(a){
   const rows=list.querySelector('.aiGroups');
@@ -1167,14 +1182,15 @@ function startJob(cmd,refresh){
  if(!opt.ai)return notify('请在设置中启用本地分析');
  if(!indexed||exporting||job)return notify('请先打开照片并等待当前任务结束');
  const kind=cmd.startsWith('analyze')?'analyze':cmd.startsWith('eye')?'eyes':'score';
- const items=cmd==='analyze'||cmd.endsWith('All')?shots:cmd==='scoreGroup'?groupItems():
-  cmd==='scoreFiltered'?visible:[...selected];
+ const items=cmd==='analyze'||cmd.endsWith('All')?shots:cmd.endsWith('Folder')?folderShots():
+  cmd==='scoreGroup'?groupItems():cmd==='scoreFiltered'?visible:[...selected];
  if(!items.length)return notify('没有符合条件的照片');
  if(kind==='analyze'&&items.length<2)return notify('请选择至少两张照片');
  const ids=items.map(p=>p.id);
  if(kind==='score'&&items.some(p=>p.scoreError))refresh=true;
  if(kind==='eyes'&&items.some(p=>p.eyeError))refresh=true;
- job={kind,count:0,total:ids.length,ids,targets:new Set(ids),doneIds:new Set(),refresh:!!refresh,run:++runId,paused:false};
+ const scope=cmd.endsWith('Folder')&&folderFilter?folderFilter:'';
+ job={kind,count:0,total:ids.length,ids,targets:new Set(ids),doneIds:new Set(),refresh:!!refresh,run:++runId,paused:false,scope};
  if(kind==='score'||kind==='eyes')inspect();
  taskProgress();
  send(kind,{ids,run:job.run,refresh:!!refresh,device:opt.device});
@@ -1223,9 +1239,9 @@ const sections=[
  ]],
  ['本地辅助分析',[
   ['ai','启用本地分析','关闭后隐藏所有 AI 面板，纯人工选片不依赖独显或 NPU'],
-  ['device','分组计算设备','仅 MobileNetV2 快速分组使用，不可用时自动回退 CPU'],
-  ['later','MobileNetV2 只做快速分组。设备不可用时回退到 CPU。评分和闭眼检查使用 CPU。'],
-  ['later','技术评分依据主体或多区域细节 45%、BRISQUE 画质 30%、曝光 15%、噪声控制 10%。按住 Shift 启动可重新计算。闭眼检查需手动启动，单独显示结果。']
+  ['device','计算加速设备','自动：相似分组优先 Intel NPU → DirectML GPU → CPU；评分与闭眼优先 DirectML GPU → CPU，异常单张自动回退 CPU'],
+  ['later','相似分组（MobileNetV2）支持 Intel NPU（带本地编译缓存）、DirectML GPU 与自适应多线程 CPU，按子目录边界独立分组。'],
+  ['later','技术评分（YOLOX + BRISQUE + 局部指标）与闭眼检查（YuNet + FaceMesh）均支持 DirectML GPU 与自适应多线程 CPU；按住 Shift 启动可强制重算。']
  ]],
  ['导出与原片保护',[
   ['xmp','默认将本地改星写入导出副本的 XMP','只写导出副本，绝不修改源目录原片和原有旁车'],
@@ -1262,7 +1278,7 @@ function settings(){
   if(k==='release')return updatePanel();
   if(k==='layoutMode')ctrl=btn('layout-waterfall','瀑布流',opt.layout==='waterfall')+btn('layout-grid','高效网格',opt.layout==='grid');
   else if(k==='scheme'||k==='device'){
-   const values=k==='scheme'?schemes:{cpu:'CPU',auto:'自动',gpu:'GPU',npu:'NPU'};
+   const values=k==='scheme'?schemes:{auto:'自动（推荐）',gpu:'GPU',npu:'NPU',cpu:'CPU'};
    ctrl=Object.entries(values).map(([v,label])=>btn('choose-'+k+'-'+v,label,opt[k]===v)).join('');
   }
   else if(k.startsWith('key-'))ctrl=btn('record-'+k.slice(4),record===k.slice(4)?'按下组合键…':keyFor(k.slice(4))||'未设置');
@@ -1290,9 +1306,15 @@ function menu(i,el){
   [['gallery','画廊'],['layout-waterfall','现代瀑布流 (E)'],['layout-grid','高效网格 (C)'],['loupe','查看大图'],['compare','并排对比'],['survey','多图筛选 (N)'],['left','左侧栏'],['right','参数面板'],['panels','同时切换侧栏'],['film','胶片条'],['hud','参数浮层'],['light','关灯模式 (L)'],['full','全屏'],['theme','切换主题']],
   [['loupe','打开大图'],['compare','对比'],['survey','多图筛选'],['pick','标记保留'],['reject','标记淘汰'],['addCat','新建分类'],['clear','取消分类'],['rate0','清星']],
   !opt.ai?[['settings','本地分析已关闭 · 设置']]:job?[['pauseAI',job.paused?'继续':'暂停'],['stopAI','停止']]:
-   [['analyze','快速分组 · 全部'],['analyzeSelected','快速分组 · 所选'],['score','精细评分 · 所选 '+selected.size+' 张'],
+   [...(folderFilter?[['analyzeFolder','快速分组 · 当前目录 ('+folderShots().length+' 张)']]:[]),
+    ['analyze','快速分组 · 全部 ('+shots.length+' 张)'],['analyzeSelected','快速分组 · 所选'],
+    ['score','精细评分 · 所选 '+selected.size+' 张'],
+    ...(folderFilter?[['scoreFolder','评分 · 当前目录 ('+folderShots().length+' 张)']]:[]),
     ...(groups?[['scoreGroup','整组评分 · '+groups+' 张']]:[]),['scoreFiltered','评分 · 筛选结果 '+visible.length+' 张'],
-    ['scoreAll','评分 · 全部 '+shots.length+' 张'],['eyes','闭眼检查 · 所选'],['eyeAll','闭眼检查 · 全部'],
+    ['scoreAll','评分 · 全部 '+shots.length+' 张'],
+    ['eyes','闭眼检查 · 所选'],
+    ...(folderFilter?[['eyeFolder','闭眼检查 · 当前目录 ('+folderShots().length+' 张)']]:[]),
+    ['eyeAll','闭眼检查 · 全部'],
     ['clearGroups','清除分组'],['clearScores','清除本次评分'],['clearEyes','清除本次闭眼结果']],
   [['filter','属性筛选条'],['colors','自定义色标'],['settings','设置…']],
   [['updates','版本与更新'],['shortcuts','快捷键']]
@@ -1401,10 +1423,10 @@ function action(cmd,e={}){
  case 'saveColors':
   colors=all('.palette input').map(el=>el.value);write('palette',colors);action('close');break;
  case 'groupToggle':
-  if(!analysis)return startJob('analyze',!!e.shiftKey);
+  if(!analysis)return startJob(folderFilter?'analyzeFolder':'analyze',!!e.shiftKey);
   burst=!burst;group='';groupSortOverride=false;break;
- case 'analyze':case 'analyzeSelected':case 'eyes':case 'eyeAll':
- case 'score':case 'scoreGroup':case 'scoreFiltered':case 'scoreAll':
+ case 'analyze':case 'analyzeFolder':case 'analyzeSelected':case 'eyes':case 'eyeFolder':case 'eyeAll':
+ case 'score':case 'scoreFolder':case 'scoreGroup':case 'scoreFiltered':case 'scoreAll':
   return startJob(cmd,!!e.shiftKey);
  case 'selectAll':selected=new Set(visible);break;
  case 'topThree':

@@ -22,8 +22,8 @@ internal static class InferenceWorker
         try
         {
             using var embedding = kind == "analyze" ? new Embedding(device) : null;
-            using var scorer = kind == "score" ? new FineScoring(device != "safe") : null;
-            using var eyes = kind == "eyes" ? new EyeCheck() : null;
+            using var scorer = kind == "score" ? new FineScoring(device != "safe", device) : null;
+            using var eyes = kind == "eyes" ? new EyeCheck(device) : null;
             while (input.ReadLine() is { } line)
             {
                 var req = JsonSerializer.Deserialize<FrameRequest>(line)!;
@@ -36,8 +36,8 @@ internal static class InferenceWorker
                         var feature = Analysis.Extract(embedding, Pictures.Render(shot, 480));
                         result = new(embedding.Device, feature);
                     }
-                    else if (scorer != null) result = new(device == "safe" ? "CPU · 多区域" : "CPU", quality: scorer.Score(shot));
-                    else result = new("CPU", eyes: eyes!.Inspect(Pictures.Render(shot, 1600)));
+                    else if (scorer != null) result = new(scorer.Device, quality: scorer.Score(shot));
+                    else result = new(eyes!.Device, eyes: eyes.Inspect(Pictures.Render(shot, 1600)));
                 }
                 catch (Exception ex) when (Pictures.ImageFailure(ex) || ex is ArgumentException or OverflowException)
                 {
@@ -69,6 +69,15 @@ internal sealed class AnalysisQueue : IDisposable
     static string Cache => Path.Combine(Pictures.Home, "Analysis-v4");
     internal static void Trim(long limit)
     {
+        if (limit == 0)
+        {
+            var npuCache = Path.Combine(Pictures.Home, "NpuCache");
+            if (Directory.Exists(npuCache))
+            {
+                try { Directory.Delete(npuCache, true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
         if (!Directory.Exists(Cache)) return;
         long total = 0;
         foreach (var f in new DirectoryInfo(Cache).EnumerateFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc))
@@ -181,11 +190,13 @@ internal sealed class AnalysisQueue : IDisposable
     {
         var token = stop.Token;
         token.ThrowIfCancellationRequested();
-        string preferredDevice = (device is "auto" or "npu" or "gpu" && kind == "analyze") ? device : "cpu";
+        string preferredDevice = kind == "analyze"
+            ? (device is "auto" or "npu" or "gpu" ? device : "cpu")
+            : (device is "auto" or "gpu" ? device : "cpu");
         string fallbackDevice = kind == "score" ? "safe" : "cpu";
         string actual = "缓存";
         int count = 0, reused = 0, skipped = 0, recoveries = 0, uncached = 0, consecutiveFailedShots = 0, totalRecoveries = 0;
-        var frames = new List<(string, Feature)>();
+        var frames = new List<(string, string, Feature)>();
         var failures = new Dictionary<string, string>();
         try
         {
@@ -249,7 +260,7 @@ internal sealed class AnalysisQueue : IDisposable
                             }
                         }
                     }
-                    if (value?.feature is { } feature) frames.Add((shot.Id, feature));
+                    if (value?.feature is { } feature) frames.Add((shot.Id, shot.RelDir, feature));
                     else if (value?.quality is { } score) scores[shot.Id] = score;
                     else if (value?.eyes is { } eye) eyes[shot.Id] = eye;
                     else

@@ -109,6 +109,16 @@ internal static class Checks
         Check(!Catalog.Scan(nested,default,false).Any(),"non-recursive empty root");
         var recShots=Catalog.Scan(nested,default,true).ToArray();
         Check(recShots.Length==2&&recShots.All(x=>x.Partner==null)&&recShots[0].RelDir=="A/a"&&recShots[1].RelDir=="B/b","recursive subfolder scan isolates same-stem across folders");
+        // Cross-folder identical image isolation + folder-scoped similarity grouping test.
+        string crossDir=Path.Combine(dir,"cross-folder-ai");
+        Directory.CreateDirectory(Path.Combine(crossDir,"A"));
+        Directory.CreateDirectory(Path.Combine(crossDir,"B"));
+        File.Copy(original.Partner!.FullName,Path.Combine(crossDir,"A","dup1.jpg"));
+        File.Copy(original.Partner!.FullName,Path.Combine(crossDir,"A","dup2.jpg"));
+        File.Copy(original.Partner!.FullName,Path.Combine(crossDir,"B","dup3.jpg"));
+        var crossShots=Catalog.Scan(crossDir,default,true).ToArray();
+        var crossGroup=AnalyzeShots(crossShots,"analyze","cpu",true).job;
+        Check(crossGroup.groups.Length==1&&crossGroup.groups[0].ids.Length==2,"similarity grouping isolates subfolder boundaries");
         // Lowering Pictures.Limit immediately trims cache safely.
         Pictures.Limit=48;
         Pictures.ClearRecent();
@@ -210,6 +220,10 @@ internal static class Checks
             var scored=AnalyzeShots(firstFour,"score");
             Check(scored.scores.Count==4&&scored.scores.Values.All(v=>v.score is >=0 and <=100),"quality range");
             Check(AnalyzeShots(firstFour,"score",refresh:false).job.reused==4,"reuse completed scores");
+            var autoScore=AnalyzeShots([shots[0]],"score","auto",refresh:true);
+            Check(autoScore.job.skipped==0&&autoScore.scores.ContainsKey(shots[0].Id),"auto GPU/CPU fallback score ("+autoScore.job.device+")");
+            var autoEye=AnalyzeShots([shots[0]],"eyes","auto",refresh:true);
+            Check(autoEye.job.skipped==0&&autoEye.results.ContainsKey(shots[0].Id),"auto GPU/CPU fallback eyes ("+autoEye.job.device+")");
             Check(EyeCheck.Closed(.11,.13)==true&&EyeCheck.Closed(.30,.32)==false&&EyeCheck.Closed(.12,.24)==null,"blink versus wink");
             var noFace=AnalyzeShots([shots[0]],"eyes");
             Check(noFace.results[shots[0].Id].checkedFaces==0,"no face not interpreted as eyes open");
@@ -581,13 +595,18 @@ internal sealed partial class Studio
         await Wait("visible.length===1 && visible[0].id===shots[1].id");
         await Run("action('clearEyes');action('resetFilters')");
 
-        // Recursive auto-subfolder folder tree UI check (root with 0 direct photos, photos in A/a & B/b).
+        // Recursive auto-subfolder folder tree UI + folder-scoped similarity check.
         await LoadFolder(Path.Combine(dir,"nested-tree"));
         await Wait("shots.length===2 && subfoldersOn && all('.folder-sec-head').length===2 && all('#folderList .ftree-btn').length>=3");
         await Run("action('folder-A')");
         await Wait("visible.length===1 && visible[0].folder==='A/a'");
         await Run("action('folder-')");
         await Wait("visible.length===2");
+        await LoadFolder(Path.Combine(dir,"cross-folder-ai"));
+        await Wait("shots.length===3 && subfoldersOn && all('.folder-sec-head').length===2");
+        await Run("action('folder-A');action('analyzeFolder')");
+        await Wait("!job && analysis?.scope==='A' && analysis.groups.length===1 && analysis.groups[0].ids.length===2");
+        await Run("action('folder-')");
 
         await LoadFolder(Path.Combine(root,"decode"));
         await Wait("shots.length===4 && !loading && !!current");

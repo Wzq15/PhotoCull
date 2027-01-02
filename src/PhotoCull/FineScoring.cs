@@ -10,13 +10,33 @@ namespace PhotoCull;
 // YOLOX only locates a candidate region. Its confidence never contributes to quality.
 internal sealed class FineScoring : IDisposable
 {
-    readonly InferenceSession? detector;
-    public FineScoring(bool locate=true)
+    readonly byte[]? modelBytes;
+    InferenceSession? detector;
+    public string Device { get; private set; }="CPU";
+
+    public FineScoring(bool locate=true,string target="cpu")
     {
-        if(!locate)return;
-        using var opts=new SessionOptions {IntraOpNumThreads=2,InterOpNumThreads=1};
-        detector=new InferenceSession(Analysis.Model("yolox.onnx"),opts);
+        if(!locate){Device="CPU · 多区域";return;}
+        modelBytes=Analysis.Model("yolox.onnx");
+        if(target is "gpu" or "auto"){
+            try { detector=Open(true);Device="DirectML";return; }
+            catch(Exception ex) when(ex is not OutOfMemoryException){}
+        }
+        detector=Open(false);
+        Device="CPU";
     }
+
+    InferenceSession Open(bool gpu)
+    {
+        using var opts=new SessionOptions {IntraOpNumThreads=Analysis.CpuThreads,InterOpNumThreads=1};
+        if(gpu){
+            opts.EnableMemoryPattern=false;
+            opts.ExecutionMode=ExecutionMode.ORT_SEQUENTIAL;
+            opts.AppendExecutionProvider_DML(0);
+        }
+        return new InferenceSession(modelBytes!,opts);
+    }
+
     public void Dispose()=>detector?.Dispose();
 
     static byte[] Copy(BitmapSource source,Int32Rect rect)
@@ -40,8 +60,15 @@ internal sealed class FineScoring : IDisposable
             int p=3*((int)(y*scale)*w+(int)(x*scale));
             for(int c=0;c<3;c++)data[c*side*side+y*side+x]=rgb[p+2-c];
         }
-        using var result=detector.Run([NamedOnnxValue.CreateFromTensor("images",input)]);
-        var boxes=result.First().AsTensor<float>().ToArray();
+        float[] boxes;
+        try {
+            using var result=detector.Run([NamedOnnxValue.CreateFromTensor("images",input)]);
+            boxes=result.First().AsTensor<float>().ToArray();
+        } catch(Exception ex) when(Device!="CPU"&&ex is not OutOfMemoryException){
+            detector.Dispose();Device="CPU";detector=Open(false);
+            using var result=detector.Run([NamedOnnxValue.CreateFromTensor("images",input)]);
+            boxes=result.First().AsTensor<float>().ToArray();
+        }
         int start=0;
         double best=0;
         (double,double,double)? roi=null;

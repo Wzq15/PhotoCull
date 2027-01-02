@@ -83,16 +83,55 @@ internal sealed class EyeCheck : IDisposable
         return Closed(Ratio(33,160,158,133,153,144),Ratio(362,385,387,263,373,380));
     }
 
-    readonly InferenceSession detector,mesh;
-    public EyeCheck()
+    readonly byte[] detectorBytes,meshBytes;
+    InferenceSession detector,mesh;
+    public string Device { get; private set; }="CPU";
+
+    public EyeCheck(string target="cpu")
     {
-        using var options=new SessionOptions {IntraOpNumThreads=2,InterOpNumThreads=1};
-        detector=new InferenceSession(Analysis.Model("yunet.onnx"),options);
-        mesh=new InferenceSession(Analysis.Model("mesh.onnx"),options);
+        detectorBytes=Analysis.Model("yunet.onnx");
+        meshBytes=Analysis.Model("mesh.onnx");
+        if(target is "gpu" or "auto"){
+            try {
+                detector=Open(detectorBytes,true);
+                mesh=Open(meshBytes,true);
+                Device="DirectML";
+                return;
+            } catch(Exception ex) when(ex is not OutOfMemoryException){
+                detector?.Dispose();mesh?.Dispose();
+            }
+        }
+        detector=Open(detectorBytes,false);
+        mesh=Open(meshBytes,false);
+        Device="CPU";
     }
-    public void Dispose(){detector.Dispose();mesh.Dispose();}
+
+    static InferenceSession Open(byte[] bytes,bool gpu)
+    {
+        using var options=new SessionOptions {IntraOpNumThreads=Analysis.CpuThreads,InterOpNumThreads=1};
+        if(gpu){
+            options.EnableMemoryPattern=false;
+            options.ExecutionMode=ExecutionMode.ORT_SEQUENTIAL;
+            options.AppendExecutionProvider_DML(0);
+        }
+        return new InferenceSession(bytes,options);
+    }
+
+    public void Dispose(){detector?.Dispose();mesh?.Dispose();}
 
     public EyeResult Inspect(byte[] data)
+    {
+        try { return RunInspect(data); }
+        catch(Exception ex) when(Device!="CPU"&&ex is not OutOfMemoryException){
+            detector.Dispose();mesh.Dispose();
+            detector=Open(detectorBytes,false);
+            mesh=Open(meshBytes,false);
+            Device="CPU";
+            return RunInspect(data);
+        }
+    }
+
+    EyeResult RunInspect(byte[] data)
     {
         var (pixels,w,h)=Analysis.Rgb(data,1600);
         var suspects=new List<double[]>();

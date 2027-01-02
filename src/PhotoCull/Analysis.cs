@@ -9,6 +9,7 @@ internal record SimilarGroup(string[] ids);
 internal record Feature(float[] Vector,byte[] Pixels,double Aspect);
 internal static class Analysis
 {
+    internal static int CpuThreads => Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
     const int Side=224, Area=Side*Side;
     static readonly float[] Mean=[.485f,.456f,.406f], Std=[.229f,.224f,.225f];
     internal static byte[] Model(string name)
@@ -63,23 +64,23 @@ internal static class Analysis
     }
 
 
-    internal static SimilarGroup[] Group(List<(string Id,Feature Frame)> frames)
+    internal static SimilarGroup[] Group(List<(string Id,string Folder,Feature Frame)> frames)
     {
-        // A burst must stay similar to its first frame, even across queue batches.
+        // A burst must stay similar to its first frame and never cross subfolder boundaries.
         var groups=new List<List<string>>();
-        var active=new List<(Feature Anchor,int Last,List<string> Members)>();
+        var active=new List<(string Folder,Feature Anchor,int Last,List<string> Members)>();
         for(int i=0;i<frames.Count;i++){
-            var (id,f)=frames[i];
-            active.RemoveAll(g=>i-g.Last>12);
+            var (id,folder,f)=frames[i];
+            active.RemoveAll(g=>i-g.Last>12||!string.Equals(g.Folder,folder,StringComparison.OrdinalIgnoreCase));
             int j=active.FindLastIndex(g=>Match(g.Anchor,f));
             if(j<0){
                 var members=new List<string>{id};
                 groups.Add(members);
-                active.Add((f,i,members));
+                active.Add((folder,f,i,members));
             } else {
                 var g=active[j];
                 g.Members.Add(id);
-                active[j]=(g.Anchor,i,g.Members);
+                active[j]=(g.Folder,g.Anchor,i,g.Members);
             }
         }
         return groups.Where(g=>g.Count>1).Select(g=>new SimilarGroup(g.ToArray())).ToArray();
