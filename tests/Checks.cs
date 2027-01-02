@@ -204,6 +204,27 @@ internal static class Checks
             refused=false;
             try { Transfer.One(new(moved,"bad",2),folder,false); } catch(System.Xml.XmlException) { refused=true; }
             Check(refused&&!File.Exists(Path.Combine(folder,"bad","frame00.dng")),"unsafe XMP");
+
+            // BUG 03 regression: same-stem RAW and JPEG from different source folders must never pair or share XMP on export.
+            var b03Root=Path.Combine(dir,"bug03");
+            var b03A=Directory.CreateDirectory(Path.Combine(b03Root,"subA")).FullName;
+            var b03B=Directory.CreateDirectory(Path.Combine(b03Root,"subB")).FullName;
+            File.Copy(s.Primary.FullName,Path.Combine(b03A,"same01.dng"),true);
+            File.Copy(s.Partner!.FullName,Path.Combine(b03B,"same01.jpg"),true);
+            var b03Shots=Catalog.Scan(b03Root,default,true).ToArray();
+            var b03Raw=b03Shots.Single(x=>Catalog.IsRaw(x.Primary));
+            var b03Jpg=b03Shots.Single(x=>Catalog.IsJpeg(x.Primary));
+            Check(b03Shots.Length==2&&b03Raw.Partner==null&&b03Jpg.Partner==null,"bug03 distinct source folders stay unpaired");
+            var b03Out=Path.Combine(dir,"bug03-out");
+            Transfer.One(new(b03Raw,"合并",5),b03Out,false);
+            refused=false;
+            try { Transfer.One(new(b03Jpg,"合并",null),b03Out,false); } catch(IOException) { refused=true; }
+            Check(refused&&!File.Exists(Path.Combine(b03Out,"合并","same01.jpg")),"bug03 block cross-folder JPEG colliding with exported RAW");
+            Transfer.One(new(b03Jpg,"无旁车",null),b03Out,false);
+            refused=false;
+            try { Transfer.One(new(b03Raw,"无旁车",4),b03Out,false); } catch(IOException) { refused=true; }
+            Check(refused&&!File.Exists(Path.Combine(b03Out,"无旁车","same01.dng"))&&!File.Exists(Path.Combine(b03Out,"无旁车","same01.xmp")),"bug03 block cross-folder RAW+XMP colliding with exported JPEG");
+
             var fallback=Catalog.Scan(Path.Combine(root,"decode"),default).ToArray();
             var partial=AnalyzeShots(fallback,"score");
             Check(partial.scores.Count==3&&partial.job.skipped==1&&partial.job.failures.ContainsKey(fallback[2].Id),"partial failure with explicit reason");
@@ -227,6 +248,21 @@ internal static class Checks
             Check(EyeCheck.Closed(.11,.13)==true&&EyeCheck.Closed(.30,.32)==false&&EyeCheck.Closed(.12,.24)==null,"blink versus wink");
             var noFace=AnalyzeShots([shots[0]],"eyes");
             Check(noFace.results[shots[0].Id].checkedFaces==0,"no face not interpreted as eyes open");
+
+            // BUG 06 regression: forced eye re-check failure must invalidate stale disk cache so subsequent non-refresh check does not reuse expired results.
+            var b06Dir=Directory.CreateDirectory(Path.Combine(dir,"bug06")).FullName;
+            var b06File=Path.Combine(b06Dir,"eye_target.jpg");
+            File.Copy(shots[1].Primary.FullName,b06File,true);
+            var b06Shot=Catalog.Scan(b06Dir,default).Single();
+            var b06Ok=AnalyzeShots([b06Shot],"eyes","cpu",refresh:true);
+            Check(b06Ok.job.skipped==0&&b06Ok.results.ContainsKey(b06Shot.Id),"bug06 initial eye check cached");
+            Check(AnalyzeShots([b06Shot],"eyes","cpu",refresh:false).job.reused==1,"bug06 eye disk cache hit before failure");
+            File.WriteAllBytes(b06File,System.Text.Encoding.ASCII.GetBytes("corrupted-image-payload"));
+            var b06Fail=AnalyzeShots([b06Shot],"eyes","cpu",refresh:true);
+            Check(b06Fail.job.skipped==1&&b06Fail.job.failures.ContainsKey(b06Shot.Id),"bug06 forced eye re-check reports failure");
+            var b06After=AnalyzeShots([b06Shot],"eyes","cpu",refresh:false);
+            Check(b06After.job.reused==0&&b06After.job.skipped==1&&!b06After.results.ContainsKey(b06Shot.Id),"bug06 stale eye disk cache invalidated after forced re-check failure");
+
             Check(AnalyzeShots(firstFour,"analyze",refresh:false).job.reused==4,"feature cache");
             using(var queue=new AnalysisQueue(default)){
                 queue.Pause(true);
@@ -602,7 +638,88 @@ internal sealed partial class Studio
         await Wait("visible.map(p=>p.id).join(',')===[window.s25[2],window.s25[0],window.s25[1]].map(p=>p.id).join(',')");
         await Run("action('topPair')");
         await Wait("mode==='compare' && pin.id===window.s25[1].id && current.id===window.s25[2].id");
+        // BUG 05 regression: entering similar group with gallery sortDir=-1 still defaults high->low, manual flip works,
+        // and topPair always puts highest-scoring photo on the left (pin).
+        await Run("view('gallery');action('allAI');sortDir=-1;action('ai-0');");
+        await Wait("visible.map(p=>p.id).join(',')===[window.s25[1],window.s25[2],window.s25[0]].map(p=>p.id).join(',')");
+        await Run("action('sortDir')");
+        await Wait("visible.map(p=>p.id).join(',')===[window.s25[0],window.s25[2],window.s25[1]].map(p=>p.id).join(',')");
+        await Run("action('topPair')");
+        await Wait("mode==='compare' && pin.id===window.s25[1].id && current.id===window.s25[2].id");
         await Run("view('gallery');action('allAI');$('sortBy').value='name';$('sortBy').onchange({target:$('sortBy')});window.s25.forEach((p,i)=>{p.q=window.s25Orig[i].q;p.stars=window.s25Orig[i].stars;p.info.date=window.s25Orig[i].date});action('clearGroups')");
+
+        // BUG 01 regression: rejected status overrides category in keep/unmarked stats and default export.
+        await Run("""
+            action('resetFilters');
+            shots.forEach(p=>change(p,{cat:'',mark:''}));
+            cats=['保留类','待删类'];catColors=autoColors.slice(0,10);save();render();
+            select(shots[0],{});action('cat-0');action('reject');
+            """);
+        await Wait("!isKept(shots[0]) && !classified(shots[0]) && isRejected(shots[0]) && (shots.length-shots.filter(isKept).length-shots.filter(isRejected).length)===shots.length-1");
+        await Run("select(shots[1],{});action('pick');action('export')");
+        await Wait("active('modalBg') && $('scope').scopes[0][0]==='已保留 / 已分类' && !$('scope').scopes[0][1].includes(shots[0]) && $('scope').scopes[0][1].includes(shots[1])");
+        await Run("action('close');select(shots[0],{});action('unmark')");
+        await Wait("isKept(shots[0]) && shots[0].cat==='保留类'");
+
+        // BUG 07 regression: batch deleting a category scrubs undo stack so Ctrl+Z never resurrects deleted categories.
+        await Run("""
+            select(shots[0],{});action('cat-1');action('cat-0');
+            action('batchCats');
+            $('bulkCatsInput').value='保留类';
+            action('saveBatchCats');
+            """);
+        await Wait("cats.length===1 && cats[0]==='保留类' && shots[0].cat==='保留类'");
+        await Run("action('undo')");
+        await Wait("shots[0].cat==='' && !cats.includes('待删类')");
+
+        // BUG 02 regression: category, stars and color stay consistent across parent folder and direct child folder entry.
+        var b02Parent=Path.Combine(dir,"bug02");
+        var b02Child=Directory.CreateDirectory(Path.Combine(b02Parent,"sub")).FullName;
+        File.Copy(Path.Combine(subset,"frame01.jpg"),Path.Combine(b02Child,"b02_1.jpg"),true);
+        File.Copy(Path.Combine(subset,"frame02.jpg"),Path.Combine(b02Child,"b02_2.jpg"),true);
+        await LoadFolder(b02Parent);
+        await Wait("shots.length===2 && !loading && indexed");
+        await Run("cats=['跨目录类'];catColors=['#50bfca',...autoColors.slice(1)];save();select(shots[0],{});action('cat-0');action('color-2')");
+        await Wait("shots[0].cat==='跨目录类' && shots[0].color===2");
+        await LoadFolder(b02Child);
+        await Wait("shots.length===2 && !loading && indexed && shots[0].cat==='跨目录类' && cats.includes('跨目录类') && shots[0].color===2");
+        await Run("select(shots[0],{});action('rate5')");
+        await Wait("shots[0].stars===5 && shots[0].cat==='跨目录类'");
+        await LoadFolder(b02Parent);
+        await Wait("shots.length===2 && !loading && indexed && shots[0].cat==='跨目录类' && shots[0].stars===5 && shots[0].color===2");
+
+        // BUG 04 regression: cross-folder Shift range selection and arrow navigation strictly follow on-screen gallery section order.
+        var b04Root=Path.Combine(dir,"bug04");
+        var b04A=Directory.CreateDirectory(Path.Combine(b04Root,"A")).FullName;
+        var b04B=Directory.CreateDirectory(Path.Combine(b04Root,"B")).FullName;
+        File.Copy(Path.Combine(subset,"frame01.jpg"),Path.Combine(b04A,"a1.jpg"),true);
+        File.Copy(Path.Combine(subset,"frame02.jpg"),Path.Combine(b04A,"a2.jpg"),true);
+        File.Copy(Path.Combine(subset,"frame03.jpg"),Path.Combine(b04B,"b1.jpg"),true);
+        File.Copy(Path.Combine(subset,"frame04.jpg"),Path.Combine(b04B,"b2.jpg"),true);
+        await LoadFolder(b04Root);
+        await Wait("shots.length===4 && !loading && indexed");
+        await Run("""
+            window.b4={
+              a1:shots.find(p=>p.name==='a1.jpg'),
+              a2:shots.find(p=>p.name==='a2.jpg'),
+              b1:shots.find(p=>p.name==='b1.jpg'),
+              b2:shots.find(p=>p.name==='b2.jpg')
+            };
+            window.b4.a1.q={score:96,natural:96,detail:96,exposure:96,noise:96,subject:false,paired:false};
+            window.b4.b1.q={score:90,natural:90,detail:90,exposure:90,noise:90,subject:false,paired:false};
+            window.b4.a2.q={score:82,natural:82,detail:82,exposure:82,noise:82,subject:false,paired:false};
+            window.b4.b2.q={score:74,natural:74,detail:74,exposure:74,noise:74,subject:false,paired:false};
+            action('setSort-high');
+            """);
+        await Wait("visible.map(p=>p.name).join(',')==='a1.jpg,a2.jpg,b1.jpg,b2.jpg'");
+        await Run("select(window.b4.a1,{});select(window.b4.a2,{shiftKey:true})");
+        await Wait("selected.size===2 && selected.has(window.b4.a1) && selected.has(window.b4.a2) && !selected.has(window.b4.b1)");
+        await Run("select(window.b4.a1,{});action('next')");
+        await Wait("current===window.b4.a2");
+
+        // Reload subset before Issue #26 regression so shots[0..1] match original expectations.
+        await LoadFolder(subset);
+        await Wait("shots.length===18 && !loading");
 
         // Issue #26 regression: failed eye re-check clears stale suspect result on target only and shows error.
         await Run("""

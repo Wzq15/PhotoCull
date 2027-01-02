@@ -6,9 +6,9 @@
 
 ## 下载 Windows 版
 
-**[下载安装包 · Windows x64](https://github.com/Wzq15/PhotoCull/releases/download/v0.4.3/PhotoCull-0.4.3-Windows-x64-Setup.msi)**　|　[便携版 ZIP](https://github.com/Wzq15/PhotoCull/releases/download/v0.4.3/PhotoCull-0.4.3-Windows-x64-Portable.zip)　|　[所有版本和更新说明](https://github.com/Wzq15/PhotoCull/releases)
+**[下载安装包 · Windows x64](https://github.com/Wzq15/PhotoCull/releases/download/v0.4.4/PhotoCull-0.4.4-Windows-x64-Setup.msi)**　|　[便携版 ZIP](https://github.com/Wzq15/PhotoCull/releases/download/v0.4.4/PhotoCull-0.4.4-Windows-x64-Portable.zip)　|　[所有版本和更新说明](https://github.com/Wzq15/PhotoCull/releases)
 
-Windows x64 预览版 0.4.3。建议先用照片副本试用。
+Windows x64 预览版 0.4.4。建议先用照片副本试用。
 
 - **推荐安装版**　双击下载的 MSI。安装完成后在开始菜单搜索 `PhotoCull`。首次安装可以自己选目录。可以从 Windows 的「设置 → 应用 → 已安装的应用」卸载。
 - **便携版**　解压 ZIP，打开 `PhotoCull` 文件夹，双击唯一的 `PhotoCull.exe`。升级时解压到新目录。两版共用本机选片记录，卸载时保留这些记录。
@@ -16,7 +16,7 @@ Windows x64 预览版 0.4.3。建议先用照片副本试用。
 
 **更新**　0.3.0 及以上版本可以在设置里检查更新，请开启「接收预览版」。更早版本请手动下载一次。之后每次启动会按每天最多一次的频率检查本仓库的 GitHub Release。可在「设置 → 软件更新」关闭自动检查、关闭预览版、选择下载文件夹或手动检查。首次下载未设位置会弹出目录选择框。只有点击下载按钮后才会下载和校验。安装版退出后运行 MSI，便携版在下载目录另存并打开新版，原目录保留。
 
-本版未进行代码签名。请从本仓库的 [Release 页面](https://github.com/Wzq15/PhotoCull/releases/tag/v0.4.3) 下载，可用 PowerShell 的 `Get-FileHash` 对照同页的 `SHA256SUMS.txt`。
+本版未进行代码签名。请从本仓库的 [Release 页面](https://github.com/Wzq15/PhotoCull/releases/tag/v0.4.4) 下载，可用 PowerShell 的 `Get-FileHash` 对照同页的 `SHA256SUMS.txt`。
 
 ## 从画廊开始
 

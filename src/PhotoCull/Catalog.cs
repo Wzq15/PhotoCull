@@ -29,6 +29,8 @@ internal static class Catalog
 
     public static bool IsRaw(FileInfo f) => Raws.Contains(f.Extension);
     public static bool IsJpeg(FileInfo f) => f.Extension.ToLowerInvariant() is ".jpg" or ".jpeg";
+    public static bool IsSupportedFile(string ext) =>
+        Raws.Contains(ext) || ext.ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".tif" or ".tiff" or ".webp" or ".bmp" or ".xmp";
     public static string Key(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)))[..32];
     public static string Identity(FileInfo f) => $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}";
 
@@ -45,7 +47,7 @@ internal static class Catalog
         foreach (var f in rootInfo.EnumerateFiles("*", opts))
         {
             token.ThrowIfCancellationRequested();
-            if (!IsRaw(f) && !IsJpeg(f) && f.Extension.ToLowerInvariant() is not (".png" or ".tif" or ".tiff" or ".webp" or ".bmp" or ".xmp")) continue;
+            if (!IsSupportedFile(f.Extension)) continue;
             var parent = Path.TrimEndingDirectorySeparator(f.DirectoryName ?? fullRoot);
             var relDir = parent.Equals(fullRoot, StringComparison.OrdinalIgnoreCase)
                 ? ""

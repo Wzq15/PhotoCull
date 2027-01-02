@@ -98,7 +98,7 @@ internal sealed partial class Studio
                 uri.Host is not ("api.github.com" or "github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
                 throw new InvalidDataException();
             using var request=new HttpRequestMessage(HttpMethod.Get,uri);
-            request.Headers.UserAgent.ParseAdd("PhotoCull/"+(typeof(Studio).Assembly.GetName().Version?.ToString(3)??"0.4.3"));
+            request.Headers.UserAgent.ParseAdd("PhotoCull/"+(typeof(Studio).Assembly.GetName().Version?.ToString(3)??"0.4.4"));
             var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
             if(response.StatusCode==System.Net.HttpStatusCode.OK)return response;
             var redirect=response.Headers.Location;
