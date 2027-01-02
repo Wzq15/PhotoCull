@@ -56,7 +56,7 @@ def check_form(path):
 
 def main():
     for name in ("README.md", "AGENTS.md", "ARCHITECTURE.md", "ROADMAP.md",
-                 "CONTRIBUTING.md", "tests/选片验收.md", ".github/pull_request_template.md"):
+                 "CONTRIBUTING.md", "HANDOFF.md", "tests/选片验收.md", ".github/pull_request_template.md"):
         check_document(ROOT / name)
 
     path = ROOT / "照片筛选器功能清单.md"

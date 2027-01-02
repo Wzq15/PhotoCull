@@ -98,7 +98,7 @@ internal sealed partial class Studio
                 uri.Host is not ("api.github.com" or "github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
                 throw new InvalidDataException();
             using var request=new HttpRequestMessage(HttpMethod.Get,uri);
-            request.Headers.UserAgent.ParseAdd("PhotoCull/0.3");
+            request.Headers.UserAgent.ParseAdd("PhotoCull/"+(typeof(Studio).Assembly.GetName().Version?.ToString(3)??"0.4.3"));
             var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
             if(response.StatusCode==System.Net.HttpStatusCode.OK)return response;
             var redirect=response.Headers.Location;
@@ -120,7 +120,10 @@ internal sealed partial class Studio
         bool installed=Installed;
         void State(string message,bool working=false,bool alert=false)=>Send(new{type="update",version,installed,
             location,tag=available?.Tag,message,working,alert});
-        if(location==""&&File.Exists(DownloadSetting))location=File.ReadAllText(DownloadSetting);
+        if(location==""&&File.Exists(DownloadSetting)){
+            var saved=File.ReadAllText(DownloadSetting).Trim();
+            if(Directory.Exists(saved))location=saved;
+        }
         bool Pick(){
             var dialog=new OpenFolderDialog{Title="选择更新包下载文件夹"};
             if(dialog.ShowDialog(this)!=true)return false;

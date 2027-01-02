@@ -27,7 +27,7 @@ internal sealed class Embedding : IDisposable
 
     InferenceSession Open(bool gpu)
     {
-        using var options=new SessionOptions {IntraOpNumThreads=2,InterOpNumThreads=1};
+        using var options=new SessionOptions {IntraOpNumThreads=Analysis.CpuThreads,InterOpNumThreads=1};
         if(gpu){
             options.EnableMemoryPattern=false;
             options.ExecutionMode=ExecutionMode.ORT_SEQUENTIAL;
@@ -59,6 +59,9 @@ internal sealed class IntelNpu : IDisposable
     [DllImport(Lib)] static extern int ov_core_create(out nint core);
     [DllImport(Lib)] static extern int ov_core_read_model_from_memory_buffer(nint core,byte[] buffer,nuint size,nint weights,out nint model);
     [DllImport(Lib)] static extern int ov_core_compile_model(nint core,nint model,string device,nuint count,out nint compiled);
+    [DllImport(Lib,EntryPoint="ov_core_compile_model")]
+    static extern int ov_core_compile_model_cache(nint core,nint model,string device,nuint count,out nint compiled,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string key,[MarshalAs(UnmanagedType.LPUTF8Str)] string value);
     [DllImport(Lib)] static extern int ov_compiled_model_create_infer_request(nint compiled,out nint request);
     [DllImport(Lib)] static extern int ov_infer_request_get_input_tensor(nint request,out nint tensor);
     [DllImport(Lib)] static extern int ov_infer_request_get_output_tensor(nint request,out nint tensor);
@@ -78,7 +81,16 @@ internal sealed class IntelNpu : IDisposable
         try {
             Check(ov_core_create(out core));
             Check(ov_core_read_model_from_memory_buffer(core,bytes,(nuint)bytes.Length,0,out model));
-            Check(ov_core_compile_model(core,model,"NPU",0,out compiled));
+            string cacheDir=Path.Combine(Pictures.Home,"NpuCache");
+            int status=-1;
+            try {
+                Directory.CreateDirectory(cacheDir);
+                status=ov_core_compile_model_cache(core,model,"NPU",2,out compiled,"CACHE_DIR",cacheDir);
+            } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) {}
+            if(status!=0){
+                compiled=0;
+                Check(ov_core_compile_model(core,model,"NPU",0,out compiled));
+            }
             Check(ov_compiled_model_create_infer_request(compiled,out request));
             Check(ov_infer_request_get_input_tensor(request,out input));
             Check(ov_infer_request_get_output_tensor(request,out output));

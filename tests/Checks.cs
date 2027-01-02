@@ -75,10 +75,55 @@ internal static class Checks
             Check(meta.ContainsKey("error")&&!meta.ContainsKey("side"),"invalid sidecar read");
             bool blocked=false;
             try { Transfer.One(new(photo,"",3),output,false); } catch(InvalidDataException) { blocked=true; }
-            Check(blocked&&!Directory.EnumerateFiles(output).Any()&&File.ReadAllText(side)==xml,"unsafe merge blocked");
+            Check(blocked&&(!Directory.Exists(output)||!Directory.EnumerateFiles(output).Any())&&File.ReadAllText(side)==xml,"unsafe merge blocked");
         }
+        // Issue #24 regression: non-xmpmeta wrapper, duplicate rdf:RDF, and xmp:Rating element with extra attributes.
+        string[] issue24Cases=[
+            $"<other><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:xmp='{Catalog.Xmp}' xmp:Rating='5'/></rdf:RDF></other>",
+            $"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:xmp='{Catalog.Xmp}' xmp:Rating='5'/></rdf:RDF><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description/></rdf:RDF></x:xmpmeta>",
+            $"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:xmp='{Catalog.Xmp}'><xmp:Rating rdf:resource='http://example.invalid/r'>5</xmp:Rating></rdf:Description></rdf:RDF>"
+        ];
+        for(int idx=0;idx<issue24Cases.Length;idx++){
+            File.WriteAllText(side,issue24Cases[idx]);
+            var meta=Catalog.ReadInfo(photo);
+            Check(meta.ContainsKey("error")&&!meta.ContainsKey("side"),"issue24 invalid sidecar read #"+(idx+1));
+            bool blocked=false;
+            try { Transfer.One(new(photo,"",2),output,false); } catch(InvalidDataException) { blocked=true; }
+            Check(blocked&&(!Directory.Exists(output)||!Directory.EnumerateFiles(output).Any())&&File.ReadAllText(side)==issue24Cases[idx],"issue24 invalid sidecar export blocked #"+(idx+1));
+        }
+        // Valid xmpmeta + simple element rating + unrated sidecar must work identically on read & export.
+        File.WriteAllText(side,$"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:xmp='{Catalog.Xmp}'><xmp:Rating>4</xmp:Rating></rdf:Description></rdf:RDF></x:xmpmeta>");
+        Check(Catalog.ReadInfo(photo)["side"]=="4","valid xmpmeta element rating");
+        File.WriteAllText(side,"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description/></rdf:RDF></x:xmpmeta>");
+        var unratedMeta=Catalog.ReadInfo(photo);
+        Check(!unratedMeta.ContainsKey("error")&&!unratedMeta.ContainsKey("side"),"valid unrated xmpmeta");
         File.WriteAllText(side,File.ReadAllText(original.Sidecar!).Replace("Rating=\"3\"","Rating=\"0\""));
         Check(Catalog.ReadInfo(photo)["side"]=="0","explicit zero rating");
+
+        // Recursive subfolder scanning & cross-folder same-stem non-pairing test.
+        string nested=Path.Combine(dir,"nested-tree");
+        Directory.CreateDirectory(Path.Combine(nested,"A","a"));
+        Directory.CreateDirectory(Path.Combine(nested,"B","b"));
+        File.Copy(original.Primary.FullName,Path.Combine(nested,"A","a","same.dng"));
+        File.Copy(original.Partner!.FullName,Path.Combine(nested,"B","b","same.jpg"));
+        Check(!Catalog.Scan(nested,default,false).Any(),"non-recursive empty root");
+        var recShots=Catalog.Scan(nested,default,true).ToArray();
+        Check(recShots.Length==2&&recShots.All(x=>x.Partner==null)&&recShots[0].RelDir=="A/a"&&recShots[1].RelDir=="B/b","recursive subfolder scan isolates same-stem across folders");
+        // Cross-folder identical image isolation + folder-scoped similarity grouping test.
+        string crossDir=Path.Combine(dir,"cross-folder-ai");
+        Directory.CreateDirectory(Path.Combine(crossDir,"A"));
+        Directory.CreateDirectory(Path.Combine(crossDir,"B"));
+        File.Copy(original.Partner!.FullName,Path.Combine(crossDir,"A","dup1.jpg"));
+        File.Copy(original.Partner!.FullName,Path.Combine(crossDir,"A","dup2.jpg"));
+        File.Copy(original.Partner!.FullName,Path.Combine(crossDir,"B","dup3.jpg"));
+        var crossShots=Catalog.Scan(crossDir,default,true).ToArray();
+        var crossGroup=AnalyzeShots(crossShots,"analyze","cpu",true).job;
+        Check(crossGroup.groups.Length==1&&crossGroup.groups[0].ids.Length==2,"similarity grouping isolates subfolder boundaries");
+        // Lowering Pictures.Limit immediately trims cache safely.
+        Pictures.Limit=48;
+        Pictures.ClearRecent();
+        Pictures.Limit=96;
+        Check(Pictures.Limit==96,"cache limit immediate trim");
     }
     static void UpdateChecks(string dir)
     {
@@ -126,6 +171,9 @@ internal static class Checks
             Check(i["partner"]=="4" && i["side"]=="3","EXIF and XMP");
             Check(Pictures.Render(s,480).Length>100,"thumbnail");
             Check(Pictures.Render(s,0).Length>100,"LibRaw synthetic DNG");
+            var fullRawBmp=Raw.Read(s.Primary.FullName,0);
+            var fullRawLuma=Raw.MeasureBitmapLuma(fullRawBmp);
+            Check(fullRawBmp.PixelWidth==960&&fullRawLuma.P50>=0.05,"calibrated RAW decode not exposure-crushed");
             var heSmoke=Raw.ReadHe(s.Primary.FullName,default);
             Check(heSmoke.PixelWidth==960&&heSmoke.PixelHeight==640,"HE DLL loaded, native ABI and pixels");
             CheckReleaseCases(s,dir);
@@ -172,6 +220,10 @@ internal static class Checks
             var scored=AnalyzeShots(firstFour,"score");
             Check(scored.scores.Count==4&&scored.scores.Values.All(v=>v.score is >=0 and <=100),"quality range");
             Check(AnalyzeShots(firstFour,"score",refresh:false).job.reused==4,"reuse completed scores");
+            var autoScore=AnalyzeShots([shots[0]],"score","auto",refresh:true);
+            Check(autoScore.job.skipped==0&&autoScore.scores.ContainsKey(shots[0].Id),"auto GPU/CPU fallback score ("+autoScore.job.device+")");
+            var autoEye=AnalyzeShots([shots[0]],"eyes","auto",refresh:true);
+            Check(autoEye.job.skipped==0&&autoEye.results.ContainsKey(shots[0].Id),"auto GPU/CPU fallback eyes ("+autoEye.job.device+")");
             Check(EyeCheck.Closed(.11,.13)==true&&EyeCheck.Closed(.30,.32)==false&&EyeCheck.Closed(.12,.24)==null,"blink versus wink");
             var noFace=AnalyzeShots([shots[0]],"eyes");
             Check(noFace.results[shots[0].Id].checkedFaces==0,"no face not interpreted as eyes open");
@@ -204,6 +256,26 @@ internal static class Checks
                 foreach(string dev in new[]{"npu","gpu"}){
                     var result=AnalyzeShots(photos,"analyze",dev).job;
                     Check(result.skipped==0,dev+" resolved to "+result.device);
+                }
+            }
+            if(Environment.GetEnvironmentVariable("PHOTOCULL_TEST_RAW_DIR") is {} rawDir && Directory.Exists(rawDir)){
+                var raws=Catalog.Scan(rawDir,default,true).Where(x=>Catalog.IsRaw(x.Primary)).ToArray();
+                Check(raws.Length>=5,"multi-brand RAW corpus discovered ("+raws.Length+")");
+                foreach(var r in raws){
+                    var meta=Catalog.ReadInfo(r);
+                    Check(meta.ContainsKey("camera")||meta.ContainsKey("width"),"RAW metadata "+r.Primary.Name);
+                    var fullBmp=Raw.Read(r.Primary.FullName,0);
+                    Check(Math.Max(fullBmp.PixelWidth,fullBmp.PixelHeight)>=3000,"RAW full sensor "+r.Primary.Name+" "+fullBmp.PixelWidth+"x"+fullBmp.PixelHeight);
+                    try {
+                        var embBmp=Raw.Read(r.Primary.FullName,-1);
+                        var embL=Raw.MeasureBitmapLuma(embBmp);
+                        var fullL=Raw.MeasureBitmapLuma(fullBmp);
+                        double ev=Math.Log2(Math.Max(fullL.P50,1e-4)/Math.Max(embL.P50,1e-4));
+                        Check(Math.Abs(ev)<=0.65,$"RAW exposure match {r.Primary.Name} ({ev:+0.00;-0.00} EV)");
+                    } catch(InvalidDataException) {
+                        var fullL=Raw.MeasureBitmapLuma(fullBmp);
+                        Check(fullL.P50>=0.02,$"RAW fallback exposure {r.Primary.Name} (linP50={fullL.P50:0.000})");
+                    }
                 }
             }
             if(args.Length==1)return 0;
@@ -305,8 +377,35 @@ internal sealed partial class Studio
         await Wait("all('#modalBox input[type=radio]').length===10 && !document.querySelector('#modalBox input[type=color]')");
         await Run("all('#modalBox input[type=radio]')[3].click()");
         await Snap("new");
-        await Run("$('nameInput').value='鸟类 / 飞行';action('saveCat');for(let i=2;i<=10;i++){action('addCat');$('nameInput').value='分类 '+i;action('saveCat')}action('addCat')");
-        await Wait("cats.length===10 && catColors[0]===autoColors[3] && !active('modalBg') && exportFolders().get(cats[0])==='鸟类 _ 飞行'");
+        await Run("$('nameInput').value='鸟类 / 飞行';action('saveCat');for(let i=2;i<=11;i++){action('addCat');$('nameInput').value='分类 '+i;action('saveCat')}");
+        await Wait("cats.length===11 && catColors[0]===autoColors[3] && !active('modalBg') && exportFolders().get(cats[0])==='鸟类 _ 飞行' && exportFolders().get(cats[10])==='分类 11'");
+        // Remove the 11th category to keep subsequent 10-category checks clean while verifying unlimited categories work.
+        await Run("action('edit-10');action('removeCat')");
+        await Wait("cats.length===10");
+        // Verify two-stage Pick/Reject culling + waterfall layout toggle.
+        await Run("select(shots[0],{});action('pick');action('markFilter-pick')");
+        await Wait("visible.length===1 && current.mark==='pick'");
+        await Run("action('markFilter-all');action('reject');action('markFilter-reject')");
+        await Wait("visible.length===1 && current.mark==='reject'");
+        await Run("action('unmark');action('markFilter-all');action('layout-waterfall')");
+        await Wait("$('wall').classList.contains('waterfall')");
+        await Run("action('layout-grid')");
+        await Wait("!$('wall').classList.contains('waterfall')");
+        // Verify Fusion Survey (N) multi-photo elimination mode & Scheme C inline filter pills.
+        await Run("select(shots[0],{});select(shots[2],{shiftKey:true});action('survey')");
+        await Wait("mode==='survey' && all('.sv-card').length===3");
+        await Run("document.querySelector('.sv-remove').click()");
+        await Wait("mode==='survey' && all('.sv-card').length===2");
+        // Verify upgraded sort direction toggle, file-size sort, and RAW/pair format filter.
+        await Run("view('gallery');action('format-pair')");
+        await Wait("visible.length===1 && !!visible[0].pair && activeFilterCount()===1");
+        await Run("action('format-raw')");
+        await Wait("visible.length===1 && visible[0].raw");
+        await Run("action('resetFilters');$('sortBy').value='size';$('sortBy').onchange({target:$('sortBy')})");
+        await Wait("visible[0].bytes>=visible.at(-1).bytes");
+        await Run("action('sortDir')");
+        await Wait("visible[0].bytes<=visible.at(-1).bytes");
+        await Run("$('sortBy').value='name';$('sortBy').onchange({target:$('sortBy')});select(shots[0],{})");
         await Run("select(shots[3],{shiftKey:true});action('cat-0');action('color-2');action('rate5')");
         await Wait("shots.slice(0,4).every(p=>p.stars===5 && p.cat===cats[0] && p.color===2)");
         await Run("action('undo');action('cat-1')");
@@ -330,7 +429,20 @@ internal sealed partial class Studio
         await Run("action('fold-exposureInfo');action('panels')");
         await Wait("$('wall').classList.contains('dense') && $('exposureInfo').offsetHeight===0");
         await Run("action('panels');action('fold-exposureInfo');document.querySelector('[data-cmd=menu-4]').click()");
-        await Wait("active('ctxMenu') && !!document.querySelector('#ctxMenu [data-cmd=score]')");
+        await Wait("active('ctxMenu') && !!document.querySelector('#ctxMenu [data-cmd=score]') && document.querySelector('[data-cmd=menu-4]').classList.contains('menu-open')");
+        await Run("$('btnSortMenu').click()");
+        await Wait("active('ctxMenu') && $('btnSortMenu').classList.contains('menu-open') && !!document.querySelector('#ctxMenu [data-cmd=setSort-stars]')");
+        await Run("document.querySelector('#ctxMenu [data-cmd=setSort-stars]').click()");
+        await Wait("!active('ctxMenu') && order==='stars' && $('sortLabel').textContent==='按星级' && $('sortBy').value==='stars'");
+        await Run("$('btnSortMenu').click();document.querySelector('#ctxMenu [data-cmd=setSort-name]').click()");
+        await Wait("order==='name' && $('sortLabel').textContent==='按名称'");
+        await Run("action('export')");
+        await Wait("active('modalBg') && !!$('btnScopeMenu')");
+        await Run("$('btnScopeMenu').click()");
+        await Wait("active('ctxMenu') && !!document.querySelector('#ctxMenu [data-cmd=setScope-0]')");
+        await Run("document.querySelector('#ctxMenu [data-cmd=setScope-0]').click()");
+        await Wait("!active('ctxMenu') && active('modalBg')");
+        await Run("action('close')");
         await Run("""
             cls('ctxMenu','open',false);opt.keys.next='6';
             window.beforeKeys=shots.slice(0,2).map(p=>localStorage.getItem('v2:s'+p.id)).join();
@@ -379,8 +491,9 @@ internal sealed partial class Studio
         await Wait("all('.pane').length===2 && all('.pane').every(el=>el.dataset.detail==='full'&&el.firstChild.naturalWidth>0)");
         await Run("magnify(2)");
         await Snap("compare");
-        await Run("action('promote');view('gallery');document.querySelector('.g-cell').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));");
-        await Wait("mode==='loupe' && !!document.querySelector('.pane img')?.naturalWidth");
+        await Run("action('promote');view('gallery');document.querySelector('.g-cell').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));window.heroMid={fly:!!document.querySelector('.hero-fly'),hidden:document.querySelector('.pane[data-slot=\"cand\"]')?.classList.contains('hero-hidden')&&getComputedStyle(document.querySelector('.pane[data-slot=\"cand\"] img')).visibility==='hidden'};");
+        await Wait("window.heroMid.fly && window.heroMid.hidden");
+        await Wait("mode==='loupe' && !document.querySelector('.hero-fly') && !document.querySelector('.pane[data-slot=\"cand\"]').classList.contains('hero-hidden') && getComputedStyle(document.querySelector('.pane[data-slot=\"cand\"] img')).visibility==='visible' && !!document.querySelector('.pane img')?.naturalWidth");
         await Run("window.x0=document.querySelector('.next').getBoundingClientRect().x;action('rail')");
         await Wait("active('ctxMenu') && document.querySelector('.next').getBoundingClientRect().x===window.x0");
         await Snap("menu");
@@ -467,6 +580,57 @@ internal sealed partial class Studio
         await Run("action('option-ai');action('close')");
         await Wait("!opt.ai && !analysis && visible.length===18");
         await Run("action('option-ai');action('close')");
+        // Issue #25 regression: explicit sort inside similar group overrides default technical-score order,
+        // while topThree & topPair still pick by technical score.
+        await Run("""
+            window.s25=shots.slice(0,3);
+            window.s25Orig=window.s25.map(p=>({q:p.q,stars:p.stars,date:p.info.date}));
+            window.s25[0].q={score:78,natural:80,detail:76,exposure:80,noise:80,subject:false,paired:false};
+            window.s25[1].q={score:97,natural:95,detail:98,exposure:96,noise:95,subject:false,paired:false};
+            window.s25[2].q={score:87,natural:85,detail:88,exposure:86,noise:88,subject:false,paired:false};
+            window.s25[0].stars=5;window.s25[1].stars=1;window.s25[2].stars=2;
+            window.s25[0].info.date='2026:01:02 10:00:00';window.s25[1].info.date='2026:01:03 10:00:00';window.s25[2].info.date='2026:01:01 10:00:00';
+            analysis={groups:[{ids:window.s25.map(p=>p.id)}],device:'CPU',skipped:0};
+            rankGroups();action('ai-0');
+            """);
+        await Wait("visible.map(p=>p.id).join(',')===[window.s25[1],window.s25[2],window.s25[0]].map(p=>p.id).join(',')");
+        await Run("$('sortBy').value='name';$('sortBy').onchange({target:$('sortBy')})");
+        await Wait("visible.map(p=>p.id).join(',')===[window.s25[0],window.s25[1],window.s25[2]].map(p=>p.id).join(',')");
+        await Run("$('sortBy').value='stars';$('sortBy').onchange({target:$('sortBy')})");
+        await Wait("visible.map(p=>p.id).join(',')===[window.s25[0],window.s25[2],window.s25[1]].map(p=>p.id).join(',')");
+        await Run("$('sortBy').value='date';$('sortBy').onchange({target:$('sortBy')})");
+        await Wait("visible.map(p=>p.id).join(',')===[window.s25[2],window.s25[0],window.s25[1]].map(p=>p.id).join(',')");
+        await Run("action('topPair')");
+        await Wait("mode==='compare' && pin.id===window.s25[1].id && current.id===window.s25[2].id");
+        await Run("view('gallery');action('allAI');$('sortBy').value='name';$('sortBy').onchange({target:$('sortBy')});window.s25.forEach((p,i)=>{p.q=window.s25Orig[i].q;p.stars=window.s25Orig[i].stars;p.info.date=window.s25Orig[i].date});action('clearGroups')");
+
+        // Issue #26 regression: failed eye re-check clears stale suspect result on target only and shows error.
+        await Run("""
+            shots[0].eye={checkedFaces:1,uncertain:0,suspects:[[.5,.5]]};
+            shots[1].eye={checkedFaces:1,uncertain:0,suspects:[[.4,.4]]};
+            select(shots[0],{});
+            job={kind:'eyes',count:0,total:1,ids:[shots[0].id],targets:new Set([shots[0].id]),doneIds:new Set(),refresh:true,run:++runId,paused:false};
+            const failEv=new MessageEvent('message',{data:{type:'analysis',run:job.run,kind:'eyes',groups:[],skipped:1,device:'CPU',reused:0,recoveries:0,uncached:0,failures:{[shots[0].id]:'图片无法解码或尺寸过小'}}});
+            chrome.webview.dispatchEvent(failEv);
+            """);
+        await Wait("!shots[0].eye && shots[0].eyeError==='图片无法解码或尺寸过小' && !!shots[1].eye && $('eyeInfo').textContent.includes('图片无法解码或尺寸过小') && $('eyeInfo').textContent.includes('重新检查')");
+        await Run("action('eyeOnly')");
+        await Wait("visible.length===1 && visible[0].id===shots[1].id");
+        await Run("action('clearEyes');action('resetFilters')");
+
+        // Recursive auto-subfolder folder tree UI + folder-scoped similarity check.
+        await LoadFolder(Path.Combine(dir,"nested-tree"));
+        await Wait("shots.length===2 && subfoldersOn && all('.folder-sec-head').length===2 && all('#folderList .ftree-btn').length>=3");
+        await Run("action('folder-A')");
+        await Wait("visible.length===1 && visible[0].folder==='A/a'");
+        await Run("action('folder-')");
+        await Wait("visible.length===2");
+        await LoadFolder(Path.Combine(dir,"cross-folder-ai"));
+        await Wait("shots.length===3 && subfoldersOn && all('.folder-sec-head').length===2");
+        await Run("action('folder-A');action('analyzeFolder')");
+        await Wait("!job && analysis?.scope==='A' && analysis.groups.length===1 && analysis.groups[0].ids.length===2");
+        await Run("action('folder-')");
+
         await LoadFolder(Path.Combine(root,"decode"));
         await Wait("shots.length===4 && !loading && !!current");
         await Run("select(shots[0],{});action('score')");

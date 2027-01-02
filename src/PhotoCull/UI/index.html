@@ -10,105 +10,176 @@
 </head>
 <body>
   <div class="app" id="app">
-    <nav id="menuBar"><button type="button" class="brand" id="btnBrandHome" title="返回画廊" style="border:none;background:transparent;cursor:pointer;font-family:inherit;">
-          <span class="brand-icon"></span>
+    <!-- Native-style Slim Menu Bar (32px, Fusion E+C+A Chrome) -->
+    <nav class="menubar" id="menuBar">
+      <div class="mb-left">
+        <button type="button" class="brand" id="btnBrandHome" title="返回画廊 (G)">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-5 5-3-3-5 5"/></svg>
+          </span>
           <span>PhotoCull</span>
         </button>
-        <div class="v-sep"></div>
-
-      <button class="btn" data-cmd="menu-0">文件</button><button class="btn" data-cmd="menu-1">编辑</button><button class="btn" data-cmd="menu-2">查看</button><button class="btn" data-cmd="menu-3">照片</button><button class="btn" data-cmd="menu-4">分析</button><button class="btn" data-cmd="menu-5">工具</button><button class="btn" data-cmd="menu-6">帮助</button>
-      <div id="taskLine"></div>
+        <div class="menu-items">
+          <button type="button" class="menu-btn" data-cmd="menu-0">文件</button>
+          <button type="button" class="menu-btn" data-cmd="menu-1">编辑</button>
+          <button type="button" class="menu-btn" data-cmd="menu-2">查看</button>
+          <button type="button" class="menu-btn" data-cmd="menu-3">照片</button>
+          <button type="button" class="menu-btn" data-cmd="menu-4">分析</button>
+          <button type="button" class="menu-btn" data-cmd="menu-5">工具</button>
+          <button type="button" class="menu-btn" data-cmd="menu-6">帮助</button>
+        </div>
+      </div>
+      <div class="mb-right" id="taskLine"></div>
     </nav>
-    <header class="topbar">
-      <div class="tb-left"><button class="btn icon" id="btnToggleLeft" title="左面板">
+
+    <!-- Contextual Toolbar (40px) -->
+    <header class="topbar" id="topbar">
+      <div class="tb-left">
+        <button type="button" class="btn icon" id="btnToggleLeft" title="折叠 / 展开左侧栏 (Tab)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
         </button>
-        <button class="btn" id="btnSource" title="切换照片目录">
+        <button type="button" class="btn" id="btnSource" title="打开 / 切换照片目录 (Ctrl+O)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
           <span id="sourceLabel">打开文件夹</span>
         </button>
-        <span id="fileCount"></span>
+        <span class="num" id="fileCount"></span>
+        <div class="inline-filters" id="inlineFilters"></div>
       </div>
 
-      <!-- Contextual Navigation -->
       <div class="tb-center" id="topCenter"></div>
 
       <div class="tb-right">
-        <button class="btn" data-cmd="groupToggle" id="groupToggle"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8L12 3L22 8L12 13ZM2 12L12 17L22 12M2 16L12 21L22 16"/></svg>相似分组</button>
-        <select id="sortBy" title="照片排序" aria-label="照片排序">
-          <option value="name">文件名</option><option value="date">拍摄时间</option>
-          <option value="high">技术评分 ↓</option><option value="low">技术评分 ↑</option>
-          <option value="stars">星级 ↓</option>
-        </select>
-        <button class="btn icon" id="btnUndo" title="撤销">
+        <div class="mode-seg" id="layoutSeg" title="在现代瀑布流 (E) 与高效网格 (C) 之间一键切换 (V)">
+          <button type="button" class="active" data-cmd="layout-waterfall">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="10" rx="1"/><rect x="13" y="3" width="8" height="6" rx="1"/><rect x="13" y="11" width="8" height="10" rx="1"/><rect x="3" y="15" width="8" height="6" rx="1"/></svg>
+            <span>瀑布流</span>
+          </button>
+          <button type="button" data-cmd="layout-grid">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>高效网格</span>
+          </button>
+        </div>
+        <button type="button" class="btn" data-cmd="groupToggle" id="groupToggle" title="按相似连拍分组折叠或运行快速分组">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8L12 3L22 8L12 13ZM2 12L12 17L22 12M2 16L12 21L22 16"/></svg>
+          <span>相似分组</span>
+        </button>
+        <div class="sort-group" title="照片排序方式与升降序">
+          <select id="sortBy" class="sr-select" aria-label="照片排序">
+            <option value="name">按名称</option>
+            <option value="date">按拍摄时间</option>
+            <option value="high">按分值（高→低）</option>
+            <option value="low">按分值（低→高）</option>
+            <option value="stars">按星级</option>
+            <option value="size">按文件体积</option>
+          </select>
+          <button type="button" class="btn sort-trigger" id="btnSortMenu" data-cmd="sortMenu" title="选择排序方式">
+            <span id="sortLabel">按名称</span>
+            <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <button type="button" class="btn icon sort-dir" id="btnSortDir" data-cmd="sortDir" title="切换正序 / 倒序">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><polyline points="19 12 12 19 5 12"/></svg>
+          </button>
+        </div>
+        <button type="button" class="btn icon" id="btnUndo" title="撤销 (Ctrl+Z)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10h11a5 5 0 1 1 0 10H9"/><polyline points="7 6 3 10 7 14"/></svg>
         </button>
-        <button class="btn icon theme-btn" id="btnTheme" title="日间 / 夜间模式">
+        <button type="button" class="btn icon theme-btn" id="btnTheme" title="切换日间 / 夜间模式 (T)">
           <svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
           <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
-        <button class="btn icon" id="btnToggleRight" title="右面板">
+        <button type="button" class="btn icon" id="btnToggleRight" title="折叠 / 展开右侧参数面板">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
         </button>
-        <button class="btn icon" id="btnSettings" title="设置">
+        <button type="button" class="btn icon" id="btnSettings" title="设置中心 (Ctrl+,)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
-        <div class="v-sep"></div>
-        <button class="btn primary" id="btnExport">导出</button>
+        <button type="button" class="btn cta" id="btnExport">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <span>导出</span>
+        </button>
       </div>
     </header>
 
-    <!-- Main Workspace -->
+    <!-- Main 3-Pane Workspace -->
     <div class="workspace">
-      <!-- Left Navigator -->
+      <!-- Left Sidebar (Scheme E Minimalist Collapsible Navigator) -->
       <aside class="sidebar" id="leftPanel">
+        <div class="panel-sec" id="folderSec">
+          <div class="sec-head">
+            <span>文件夹</span>
+            <button type="button" id="btnSubfolders" class="btn sec-btn" data-cmd="toggleSubfolders" title="切换是否递归扫描子文件夹">含子目录</button>
+          </div>
+          <div class="ftree" id="folderList"></div>
+        </div>
         <div class="panel-sec">
-          <div class="sec-head"><span>分类</span><button id="btnAddCat" class="btn">＋ 新建</button></div>
+          <div class="sec-head"><span>初筛状态</span></div>
+          <div class="nav-list" id="markList"></div>
+        </div>
+        <div class="panel-sec">
+          <div class="sec-head">
+            <span>分类</span>
+            <div class="sec-acts">
+              <button type="button" class="btn sec-btn" data-cmd="batchCats" title="批量新建或整理分类目录">批量</button>
+              <button type="button" id="btnAddCat" class="btn icon sec-icon" title="新建彩色分类目录">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+          </div>
           <div class="nav-list" id="catList"></div>
         </div>
         <div class="panel-sec">
-          <div class="sec-head"><span>颜色标记</span><button class="btn" data-cmd="colors">自定义</button></div>
+          <div class="sec-head"><span>颜色标记</span><button type="button" class="btn sec-btn" data-cmd="colors">自定义</button></div>
           <div class="tools" id="colorList"></div>
         </div>
-        <div class="panel-sec"><div class="sec-head"><span>星级</span></div><div id="starList"></div></div>
-        <div class="panel-sec"><div class="sec-head"><span>技术评分</span></div><div id="qualityList"></div></div>
+        <div class="panel-sec">
+          <div class="sec-head"><span>相似照片</span></div>
+          <div id="aiList"></div>
+        </div>
+        <div class="panel-sec">
+          <div class="sec-head"><span>星级</span></div>
+          <div class="nav-list" id="starList"></div>
+        </div>
+        <div class="panel-sec">
+          <div class="sec-head"><span>技术评分</span></div>
+          <div class="nav-list" id="qualityList"></div>
+        </div>
+        <div class="panel-sec">
+          <div class="sec-head"><span>闭眼复核</span></div>
+          <div id="eyesList"></div>
+        </div>
         <div class="panel-sec">
           <div class="sec-head">
             <span>星级来源</span>
-            <button class="btn" id="btnAllGroups" style="height:20px;padding:0 5px;font-size:11px;">清除</button>
+            <button type="button" class="btn sec-btn" id="btnAllGroups">重置</button>
           </div>
           <div class="nav-list" id="groupList"></div>
         </div>
-        <div class="panel-sec"><div class="sec-head"><span>相似照片</span></div><div id="aiList"></div></div>
-        <div class="panel-sec"><div class="sec-head"><span>闭眼复核</span></div><div id="eyesList"></div></div>
       </aside>
 
-      <!-- Center Stage -->
+      <!-- Center Stage (E Waterfall / C High-Efficiency Grid / Loupe / Compare / Survey) -->
       <div class="stage-col">
         <div class="attr-bar hidden" id="attrBar"></div>
         <main class="stage-main" id="stageMain"></main>
-        <div class="cull-bar hidden" id="cullBar"></div>
         <div class="filmstrip hidden" id="filmstrip"></div>
       </div>
 
-      <!-- Right Inspector -->
+      <!-- Right Inspector (Scheme A Collapsible Panels + Scheme E Tech Quality Bars) -->
       <aside class="inspector" id="rightPanel">
-
         <div id="insInfoPane">
           <div class="panel-sec preview-sec" id="previewSec">
             <div class="sec-head">
               <span>预览</span>
-              <button class="btn" id="btnPreviewOpen" style="height:20px;padding:0 6px;font-size:11px;" title="打开大图模式 (双击)">打开大图</button>
+              <button type="button" class="btn icon sec-icon" id="btnPreviewOpen" title="打开大图 (双击)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+              </button>
             </div>
             <div class="preview-frame" id="previewFrame" title="双击打开大图"></div>
             <div class="preview-foot" id="previewFoot"></div>
-            <div class="hint" id="previewSize"></div>
+            <div class="preview-sub" id="previewSize"></div>
           </div>
 
           <div class="panel-sec">
-            <div class="sec-head">
-              <span>直方图</span>
-            </div>
+            <div class="sec-head"><span>RGB 直方图</span></div>
             <div class="hist-box" id="histBox"></div>
             <div class="lr-exif-bar" id="exifBar"></div>
             <div id="expNote"></div>
@@ -118,8 +189,17 @@
             <div class="sec-head"><span>拍摄参数</span></div>
             <div class="kv-list" id="exposureInfo"></div>
           </div>
-          <div class="panel-sec"><div class="sec-head"><span>技术质量</span></div><div id="qualityInfo"></div></div>
-          <div class="panel-sec"><div class="sec-head"><span>闭眼检查</span></div><div id="eyeInfo"></div></div>
+
+          <div class="panel-sec">
+            <div class="sec-head"><span>技术质量</span><span class="sec-tag">AI 参考</span></div>
+            <div id="qualityInfo"></div>
+          </div>
+
+          <div class="panel-sec">
+            <div class="sec-head"><span>闭眼检查</span></div>
+            <div id="eyeInfo"></div>
+          </div>
+
           <div class="panel-sec">
             <div class="sec-head"><span>文件信息</span></div>
             <div class="kv-list" id="fileInfo"></div>
@@ -130,58 +210,60 @@
             <div class="kv-list" id="starInfo"></div>
             <div id="conflictNote"></div>
           </div>
-
         </div>
-
       </aside>
     </div>
 
-    <!-- Bottom Status Bar with Independent Bottom-Right Immersive Switch -->
-    <footer class="statusbar">
+    <!-- Unified Bottom Bar (36px: Merges Density + Cull + Zoom + Stats + Fullscreen) -->
+    <footer class="statusbar" id="statusbar">
       <div class="sb-l" id="statusLeft"></div>
-      <div id="galleryTools" class="tools"></div><div class="sb-r">
-        <span id="statusStats" style="font-family:var(--font-mono);"></span>
-        <div class="v-sep" style="height:12px;"></div>
-        <button class="imm-btn" id="btnImmersive" title="进入沉浸全屏">
+      <div class="sb-c" id="galleryTools"></div>
+      <div class="sb-r">
+        <span class="num" id="statusStats"></span>
+        <div class="v-sep"></div>
+        <button type="button" class="btn icon imm-btn" id="btnImmersive" title="进入沉浸全屏 (F)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-          <span>全屏</span>
         </button>
       </div>
     </footer>
 
-    <button class="imm-exit" id="btnExitImm" title="退出全屏">
+    <!-- Floating Exit Fullscreen Pill -->
+    <button type="button" class="imm-exit" id="btnExitImm" title="退出全屏 (Esc / F)">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
       <span>退出全屏</span>
     </button>
   </div>
 
-  <!-- Right-click Context Menu -->
+  <!-- Context / Dropdown Menu -->
   <div class="ctx" id="ctxMenu"></div>
 
   <!-- Toast -->
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <!-- Modal (Source / Export) -->
-  <div class="modal-bg" id="modalBg"><div class="modal" id="modalBox"></div></div>
+  <!-- Tactile Action Feedback Overlay (Lightroom / Capture One style micro-HUD) -->
+  <div class="action-hud" id="actionHud" aria-hidden="true"></div>
+
+  <!-- Modal (Category / Batch Categories / Export / Colors / Notice) -->
+  <div class="modal-bg" id="modalBg" role="dialog" aria-modal="true"><div class="modal" id="modalBox"></div></div>
 
   <!-- Modern Two-Column Settings Center -->
   <div class="set-bg" id="settingsBg" role="dialog" aria-modal="true" aria-label="设置">
     <div class="set-win">
       <nav class="set-nav">
-        <div class="set-nav-title">
-          <span>设置</span>
-        </div>
+        <div class="set-nav-title"><span>设置</span><span class="set-nav-kbd">Ctrl+,</span></div>
         <input type="text" class="set-search" id="setSearch" placeholder="搜索设置项…" autocomplete="off" />
         <div class="set-tabs" id="setTabs"></div>
         <div class="set-nav-foot">
           <span>PhotoCull</span>
-          <button class="btn" id="btnResetSettings" style="height:22px;padding:0 6px;font-size:11px;">恢复默认</button>
+          <button type="button" class="btn sec-btn" id="btnResetSettings">恢复默认</button>
         </div>
       </nav>
       <div class="set-main">
         <div class="set-head">
           <span class="set-head-title" id="setHeadTitle">通用与外观</span>
-          <button class="btn icon" id="btnCloseSettings" title="关闭 (Esc)">✕</button>
+          <button type="button" class="btn icon" id="btnCloseSettings" title="关闭 (Esc)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
         <div class="set-body" id="setBody"></div>
       </div>
