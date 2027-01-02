@@ -9,6 +9,7 @@ if (!(Test-Path $archive)) {
 }
 if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $hash) { throw 'LibRaw checksum mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath '.build/raw' -Force
+& "$PSScriptRoot/build-nikon.ps1"
 $model = '.build/mobilenetv2-12.onnx'
 if (!(Test-Path $model)) {
     curl.exe --retry 3 -fLsS 'https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/classification/mobilenet/model/mobilenetv2-12.onnx' -o $model

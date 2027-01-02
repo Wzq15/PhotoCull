@@ -6,21 +6,23 @@
 
 ## 下载 Windows 版
 
-**[下载安装包 · Windows x64](https://github.com/Wzq15/PhotoCull/releases/download/v0.3.0/PhotoCull-0.3.0-Windows-x64-Setup.msi)**　|　[便携版 ZIP](https://github.com/Wzq15/PhotoCull/releases/download/v0.3.0/PhotoCull-0.3.0-Windows-x64-Portable.zip)　|　[所有版本和更新说明](https://github.com/Wzq15/PhotoCull/releases)
+**[下载安装包 · Windows x64](https://github.com/Wzq15/PhotoCull/releases/download/v0.4.2/PhotoCull-0.4.2-Windows-x64-Setup.msi)**　|　[便携版 ZIP](https://github.com/Wzq15/PhotoCull/releases/download/v0.4.2/PhotoCull-0.4.2-Windows-x64-Portable.zip)　|　[所有版本和更新说明](https://github.com/Wzq15/PhotoCull/releases)
 
-上方链接指向已发布的 0.3.0 预览版。下文介绍开发中的 0.4.1，建议先用照片副本试用。
+Windows x64 预览版 0.4.2。建议先用照片副本试用。
 
 - **推荐安装版**　双击下载的 MSI。安装完成后在开始菜单搜索 `PhotoCull`。首次安装可以自己选目录。可以从 Windows 的「设置 → 应用 → 已安装的应用」卸载。
 - **便携版**　解压 ZIP，打开 `PhotoCull` 文件夹，双击唯一的 `PhotoCull.exe`。升级时解压到新目录。两版共用本机选片记录，卸载时保留这些记录。
 - **运行环境**　自带 .NET、RAW 解码器和 AI 模型。界面依赖 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，原生组件需要 [Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。若系统缺少组件，请从微软安装。
 
-**升级到 0.3.0**　旧版请手动下载一次。之后每次启动会按每天最多一次的频率检查本仓库的 GitHub Release。可在「设置 → 软件更新」关闭自动检查、关闭预览版、选择下载文件夹或手动检查。首次下载未设位置会弹出目录选择框。只有点击下载按钮后才会下载和校验。安装版退出后运行 MSI，便携版在下载目录另存并打开新版，原目录保留。
+**更新**　0.3.0 及以上版本可以在设置里检查更新，请开启「接收预览版」。更早版本请手动下载一次。之后每次启动会按每天最多一次的频率检查本仓库的 GitHub Release。可在「设置 → 软件更新」关闭自动检查、关闭预览版、选择下载文件夹或手动检查。首次下载未设位置会弹出目录选择框。只有点击下载按钮后才会下载和校验。安装版退出后运行 MSI，便携版在下载目录另存并打开新版，原目录保留。
 
-本版未进行代码签名。请从本仓库的 [Release 页面](https://github.com/Wzq15/PhotoCull/releases/tag/v0.3.0) 下载，可用 PowerShell 的 `Get-FileHash` 对照同页的 `SHA256SUMS.txt`。
+本版未进行代码签名。请从本仓库的 [Release 页面](https://github.com/Wzq15/PhotoCull/releases/tag/v0.4.2) 下载，可用 PowerShell 的 `Get-FileHash` 对照同页的 `SHA256SUMS.txt`。
 
 ## 从画廊开始
 
 打开照片文件夹，画廊按等宽网格展示照片，横竖画幅都保留原比例。点击左右栏的标题能折叠参数或筛选项。同时收起两栏后，缩略图下会显示焦距、光圈、快门和 ISO。同名 RAW 和 JPEG 配成一组。单击看参数，双击打开大图，右键可以并排对比。右下角进入全屏。放大时会自动加载原图，完成后再替换正在看的预览。解码失败时会注明当前图像来源，可直接点「重试」。设置齿轮位于导出按钮旁。
+
+**尼康高效率 NEF**　0.4.2 为 HE 和 HE* 增加专用解码组件。双击后放大即可自动读取 RAW 数据，并排对比和精细评分也会使用这条路径。其他 RAW 仍沿用原解码器。
 
 ## 分类与颜色
 

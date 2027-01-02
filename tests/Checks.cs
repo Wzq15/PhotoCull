@@ -126,6 +126,8 @@ internal static class Checks
             Check(i["partner"]=="4" && i["side"]=="3","EXIF and XMP");
             Check(Pictures.Render(s,480).Length>100,"thumbnail");
             Check(Pictures.Render(s,0).Length>100,"LibRaw synthetic DNG");
+            var heSmoke=Raw.ReadHe(s.Primary.FullName,default);
+            Check(heSmoke.PixelWidth==960&&heSmoke.PixelHeight==640,"HE DLL loaded, native ABI and pixels");
             CheckReleaseCases(s,dir);
             foreach(var p in shots.Where(p=>p.Primary.Name.StartsWith("plate")))
                 Check(Pictures.Render(p,480).Length>100,p.Primary.Extension);
@@ -480,6 +482,30 @@ internal sealed partial class Studio
         await Run("select(shots[3],{});view('loupe');magnify(2)");
         await Wait("document.querySelector('.pane').dataset.detail==='full' && !document.querySelector('.preview-state')");
         await Run("view('gallery');action('option-ai');action('close')");
+        // Optional local camera test. Never take screenshots or write to the input folder.
+        if(Environment.GetEnvironmentVariable("PHOTOCULL_TEST_NEF") is {} path){
+            var file=new FileInfo(path);
+            var sample=new Shot(Catalog.Key(Catalog.Identity(file)),file,null,null,false);
+            var sibling=new Shot(Catalog.Key("second"+sample.Id),file,null,null,false);
+            var decoded=Raw.ReadHe(path,default);
+            var width=decoded.PixelWidth;
+            var height=decoded.PixelHeight;
+            Checks.Check(width>=4000&&height>=3000,"Full sensor pixels from HE decoder");
+            await Run("action('option-ai');action('close')");
+            shots.Clear();
+            shots[sample.Id]=sample;shots[sibling.Id]=sibling;
+            Send(new {type="reset",folder="HE",key="local-camera-check"});
+            Send(new {type="add",items=new[]{sample.Summary,sibling.Summary}});
+            Send(new {type="indexed"});Send(new {type="ready"});
+            await Wait("shots.length===2 && !!current && !loading");
+            await Run("view('loupe');magnify(2)");
+            await Wait($"all('.pane').length===1 && all('.pane')[0].dataset.detail==='full' && all('.pane img')[0].naturalWidth==={width} && all('.pane img')[0].naturalHeight==={height} && !nearlyBlank(all('.pane img')[0]) && !document.querySelector('.preview-state')");
+            await Run("view('compare');magnify(2)");
+            await Wait($"all('.pane').length===2 && all('.pane').every(el=>el.dataset.detail==='full' && el.firstChild.naturalWidth==={width} && !nearlyBlank(el.firstChild)) && !document.querySelector('.preview-state')");
+            await Run("view('gallery');action('score')");
+            await Wait("!job && !!current.q && !current.q.paired && !current.q.embedded && !current.scoreError");
+            await Run("action('option-ai');action('close')");
+        }
         var showcase=Path.Combine(dir,"showcase");
         if(Directory.Exists(showcase)){
             await Run("action('option-ai');action('close');opt.theme='dark';attr=false;order='name'");

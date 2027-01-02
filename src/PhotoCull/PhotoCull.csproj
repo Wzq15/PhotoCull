@@ -7,7 +7,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.4.1</Version>
+    <Version>0.4.2</Version>
     <Microsoft_AI_DirectML_SkipDebugLayerCopy>true</Microsoft_AI_DirectML_SkipDebugLayerCopy>
     <Ovnative>$(NuGetPackageRoot)/openvino.runtime.win/2025.4.0/runtimes/win-x64/native</Ovnative>
     <ApplicationIcon>PhotoCull.ico</ApplicationIcon>
@@ -34,6 +34,8 @@
     <Content Include="$(NuGetPackageRoot)/microsoft.ml.onnxruntime.directml/1.24.4/LICENSE;$(NuGetPackageRoot)/microsoft.ml.onnxruntime.directml/1.24.4/ThirdPartyNotices.txt" Link="Licenses/ONNXRuntime-%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../licenses/*.txt" Link="Licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NuGetPackageRoot)/microsoft.web.webview2/1.0.2903.40/LICENSE.txt;$(NuGetPackageRoot)/microsoft.web.webview2/1.0.2903.40/NOTICE.txt" Link="Licenses/WebView2-%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../.build/libraw_he.dll" Link="libraw_he.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../.build/LibRaw-HE-COPYRIGHT.txt" Link="Licenses/LibRaw-HE-COPYRIGHT.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../.build/raw/LibRaw-0.22.3/bin/libraw.dll" Link="libraw.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../.build/raw/LibRaw-0.22.3/LICENSE.CDDL;../../.build/raw/LibRaw-0.22.3/COPYRIGHT;../../THIRD_PARTY.md" Link="Licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

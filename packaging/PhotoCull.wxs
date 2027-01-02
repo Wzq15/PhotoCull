@@ -37,6 +37,7 @@
               <File Source="$(var.Source)\Licenses\DirectML.txt" />
               <File Source="$(var.Source)\Licenses\DirectML-Notices.txt" />
               <File Source="$(var.Source)\Licenses\COPYRIGHT" />
+              <File Source="$(var.Source)\Licenses\LibRaw-HE-COPYRIGHT.txt" />
               <File Source="$(var.Source)\Licenses\LICENSE.CDDL" />
               <File Source="$(var.Source)\Licenses\ONNXRuntime-LICENSE" />
               <File Source="$(var.Source)\Licenses\ONNXRuntime-ThirdPartyNotices.txt" />

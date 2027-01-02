@@ -168,7 +168,9 @@ internal sealed class AnalysisQueue : IDisposable
                 foreach(var shot in batch){
                     token.ThrowIfCancellationRequested();
                     if(gate is {} wait)await wait.Task.WaitAsync(token);
-                    var path=Path.Combine(Cache,kind+"-"+shot.Id+".json");
+                    // Old NEF preview scores must not mask a newly available RAW decode.
+                    var key=kind=="score"&&shot.Primary.Extension.Equals(".nef",StringComparison.OrdinalIgnoreCase)?"score-nef2":kind;
+                    var path=Path.Combine(Cache,key+"-"+shot.Id+".json");
                     var value=refresh?null:Cached(path,kind);
                     if(value!=null)reused++;
                     else{

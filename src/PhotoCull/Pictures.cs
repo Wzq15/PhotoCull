@@ -218,6 +218,7 @@ internal static class Raw
     [DllImport(Dll,CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int libraw_open_wfile(nint c,string name);
     [DllImport(Dll)] static extern int libraw_get_iwidth(nint c);
     [DllImport(Dll)] static extern int libraw_get_iheight(nint c);
+    [DllImport(Dll)] static extern nint libraw_unpack_function_name(nint c);
     [DllImport(Dll)] static extern int libraw_unpack_thumb(nint c);
     [DllImport(Dll)] static extern int libraw_unpack(nint c);
     [DllImport(Dll)] static extern int libraw_dcraw_process(nint c);
@@ -225,6 +226,40 @@ internal static class Raw
     [DllImport(Dll)] static extern nint libraw_dcraw_make_mem_image(nint c,out int error);
     [DllImport(Dll)] static extern void libraw_dcraw_clear_mem(nint p);
     [DllImport(Dll)] static extern void libraw_close(nint c);
+
+    // The stable decoder recognises Nikon HE but its unpack function returns -2.
+    // Keep handles and pixel buffers paired with the library which allocated them.
+    static class NikonHe
+    {
+        const string Library="libraw_he.dll";
+        [DllImport(Library)] internal static extern nint libraw_init(uint flags);
+        [DllImport(Library,CharSet=CharSet.Unicode,ExactSpelling=true)] internal static extern int libraw_open_wfile(nint c,string name);
+        [DllImport(Library)] internal static extern int libraw_unpack(nint c);
+        [DllImport(Library)] internal static extern int libraw_dcraw_process(nint c);
+        [DllImport(Library)] internal static extern nint libraw_dcraw_make_mem_image(nint c,out int error);
+        [DllImport(Library)] internal static extern void libraw_dcraw_clear_mem(nint p);
+        [DllImport(Library)] internal static extern void libraw_close(nint c);
+    }
+
+    internal static BitmapSource ReadHe(string file,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var c=NikonHe.libraw_init(0);
+        if(c==0)throw new OutOfMemoryException();
+        try {
+            int result=Check(NikonHe.libraw_open_wfile(c,file));
+            if(result!=0)throw new InvalidDataException($"LibRaw HE open {result}");
+            token.ThrowIfCancellationRequested();
+            result=Check(NikonHe.libraw_unpack(c));
+            if(result!=0)throw new InvalidDataException($"LibRaw HE unpack {result}");
+            token.ThrowIfCancellationRequested();
+            result=Check(NikonHe.libraw_dcraw_process(c));
+            if(result!=0)throw new InvalidDataException($"LibRaw HE process {result}");
+            token.ThrowIfCancellationRequested();
+            var memory=NikonHe.libraw_dcraw_make_mem_image(c,out int status);
+            return Decode(memory,0,status,true);
+        } finally { NikonHe.libraw_close(c); }
+    }
 
     // libraw_const.h: resource exhaustion and cancellation must reach the caller.
     static int Check(int status)
@@ -257,6 +292,9 @@ internal static class Raw
             }
             token.ThrowIfCancellationRequested();
             if(limit<0)throw new InvalidDataException("无内嵌预览");
+            if(Path.GetExtension(file).Equals(".nef",StringComparison.OrdinalIgnoreCase)&&
+               Marshal.PtrToStringAnsi(libraw_unpack_function_name(c))=="nikon_he_load_raw()")
+                return ReadHe(file,token);
             int unpack=Check(libraw_unpack(c));
             if(unpack!=0)throw new InvalidDataException($"LibRaw unpack {unpack}");
             token.ThrowIfCancellationRequested();
@@ -285,7 +323,7 @@ internal static class Raw
         } finally { libraw_close(c); }
     }
 
-    static BitmapSource Decode(nint p,int limit,int status)
+    static BitmapSource Decode(nint p,int limit,int status,bool he=false)
     {
         if(p==0) { Check(status); throw new InvalidDataException(); }
         try {
@@ -299,6 +337,9 @@ internal static class Raw
             if(Marshal.ReadInt16(p,8)!=3 || Marshal.ReadInt16(p,10)!=8 || size!=w*(long)h*3)
                 throw new InvalidDataException();
             return BitmapSource.Create(w,h,96,96,PixelFormats.Rgb24,null,p+16,size,w*3);
-        } finally { libraw_dcraw_clear_mem(p); }
+        } finally {
+            if(he)NikonHe.libraw_dcraw_clear_mem(p);
+            else libraw_dcraw_clear_mem(p);
+        }
     }
 }

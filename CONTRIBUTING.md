@@ -82,6 +82,8 @@ python -X utf8 scripts/check_project.py
 ./scripts/test-windows.ps1 -WithUI
 ```
 
+构建 0.4.2 还需要 x64 MinGW-w64（本地使用 GCC 14.2），请确保 g++ 和 mingw32-make 在 PATH 中。构建脚本从固定提交下载并校验 LibRaw 源码，编译尼康高效率解码组件。若本机有获准使用的 Z6 III 高效率 NEF 样片，可将环境变量 `PHOTOCULL_TEST_NEF` 设为其绝对路径，带 `-WithUI` 运行测试。该用例只读样片，不截取样片画面。不要将样片、缓存或个人路径提交到仓库。
+
 构建脚本自动下载经校验的模型文件和固定版本的 WiX 工具及 UI 扩展。安装包、便携包与校验文件位于 `artifacts/v版本号`。测试在 `.build` 生成独立目录，使用合成照片和自己的浏览器配置。带 `-WithUI` 时还要在有桌面的会话中运行交互检查，截图和日志保存在该次测试目录。
 
 复现长任务时运行 `./scripts/test-windows.ps1 -Stress`，逐张对 1,021 个合成样本进行快速分组与精细评分。样本包含重复帧，适合检查长任务能否完成。真实连拍的分组准确度和大批高分辨率 RAW 的资源占用需要另测。常规检查会主动结束一次测试用的推理进程，验证恢复逻辑，因此测试目录的 `profile/analysis.log` 会出现一次异常退出记录。
