@@ -95,6 +95,7 @@ button:focus { outline:none }
 .aiPick { position:absolute;top:6px;left:6px;padding:3px 6px;background:#171a20d9;color:#d9edff;font-size:11px;font-style:normal;border-radius:4px }
 #aiList progress { width:100%;accent-color:var(--c-accent) }
 #aiList>.btn { margin:3px 0;padding:0 7px }
+#aiList>.btn[hidden] { display:none }
 #ctxMenu .tools { padding:5px }
 #ctxMenu>.btn { overflow:hidden;max-width:280px;text-overflow:ellipsis;white-space:nowrap }
 .app.immersive .zoomtools { bottom:70px }

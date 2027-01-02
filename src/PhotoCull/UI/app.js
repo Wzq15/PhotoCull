@@ -27,7 +27,7 @@ const bindings={
 const defaults={theme:'dark',width:225,advance:false,film:true,hud:true,ai:true,xmp:false,preload:true,memory:96,keys:{}};
 const read=k=>JSON.parse(localStorage.getItem(k)||'null');
 let opt={...defaults,...read('options')};
-let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',current,anchor,pin;
+let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',folderState={},current,anchor,pin;
 let origin='all',minStars=0,tag='',attr=false,full=false,loading=false,indexed=false,done=0,restore='',exporting=false;
 let zoom=1,cx=.5,cy=.5,toastTimer,refreshTimer,record='',section=0,viewSeq=0;
 function notify(text){
@@ -40,7 +40,8 @@ function write(key,value){
 }
 function save(){
  write('options',opt);
- if(folderKey)write('v2:'+folderKey,{cats,archive,current:restore||current?.id});
+ // Retain newer versions' folder settings when navigating in this maintenance build.
+ if(folderKey)write('v2:'+folderKey,{...folderState,cats,archive,current:restore||current?.id});
 }
 function classified(p){return !!p.cat}
 function colorDot(i){
@@ -85,7 +86,10 @@ function select(p,e){
  }else if(e.ctrlKey){
   if(selected.has(p)&&selected.size>1)selected.delete(p);else selected.add(p);
   current=anchor=selected.has(p)?p:[...selected].at(-1);
- }else focusShot(p);
+ }else{
+  focusShot(p);
+  return render(true);
+ }
  save();render(true);
 }
 function navigate(step){
@@ -110,19 +114,23 @@ function filterShots(){
  visible=shots.filter(p=>(!tag||p.cat===tag)&&(tint===null||p.color===tint)
   &&(!group||analysis?.groups[group]?.ids.includes(p.id))
   &&(!minStars&&origin==='all'||Number(rating(p))>=minStars));
- selected=new Set([...selected].filter(p=>visible.includes(p)));
- if(!visible.includes(current)){
+ const shown=new Set(visible);
+ selected=new Set([...selected].filter(p=>shown.has(p)));
+ if(!shown.has(current)){
   current=visible[clamp(old,0,visible.length-1)];
   if(current)selected= new Set([current]);
   anchor=current;
  }
- if(!current||mode==='compare'&&(!visible.includes(pin)||current===pin))mode='gallery';
+ if(!shown.has(anchor))anchor=current;
+ if(!current||mode==='compare'&&(!shown.has(pin)||current===pin))mode='gallery';
 }
 chrome.webview.addEventListener('message',({data:m})=>{
  switch(m.type){
  case 'reset':{
   cancelUpgrades();clearTimeout(refreshTimer);refreshTimer=null;folderKey='f'+m.key;
-  const old=read('v2:'+folderKey)||read(folderKey)||{};
+  const saved=read('v2:'+folderKey);
+  folderState=saved||{};
+  const old=saved||read(folderKey)||{};
   restore=old.current||'';cats=(old.cats||[]).slice(0,10);
   archive=old.archive||old.cats?.slice(10)||[];
   legacy=[];analysis=null;group='';tint=null;
@@ -169,7 +177,7 @@ chrome.webview.addEventListener('message',({data:m})=>{
   if(opt.ai){analysis=m;aiSidebar()}break;
  case 'analysisError':
   analysis=null;group='';render();notify(m.text);break;
- case 'notice':notify(m.text);
+ case 'notice':notify(m.text);break;
  case 'decoder':dialog('无法加载 RAW 解码器','请检查 Microsoft Visual C++ v14 x64 运行库。解码器已内置，如问题持续，请重新安装或从官方发布页获取完整便携包。普通图片仍可浏览。');break;
  }
 });
@@ -533,7 +541,10 @@ function commitCategory(remove=false){
   const old=cats[editIndex];
   for(const p of shots)if(p.cat===old)change(p,{cat:name});
   if(tag===old)tag=name;
-  if(remove)cats.splice(editIndex,1);else cats[editIndex]=name;
+  if(remove){
+   cats.splice(editIndex,1);
+   if(Array.isArray(folderState.catColors))folderState.catColors.splice(editIndex,1);
+  }else cats[editIndex]=name;
   undo=[];
  }
  save();action('close');render();
@@ -572,13 +583,22 @@ function transfer(){
  cls('modalBg','open',false);exporting=true;status();send('export',{move,items});
 }
 function aiSidebar(){
- const a=analysis;
+ const a=analysis,list=$('aiList');
+ if(!opt.ai||!a?.groups)list.model=null;
  if(!opt.ai)return set('aiList','<div class="hint">本地分析已在设置中关闭</div>');
  if(!a)return set('aiList',btn('analyze','开始分析')+'<div class="hint">在本机寻找相似照片</div>');
  if(a.type==='analyzing')return set('aiList',`<div class="hint">正在分析　${a.count} / ${a.total}</div><progress value="${a.count}" max="${a.total}"></progress>`+btn('stopAI','停止'));
- set('aiList',`<div class="hint">相似组 ${a.groups.length}　跳过 ${a.skipped}</div>
-  <div class="aiGroups">${a.groups.map((g,i)=>row('ai-'+i,'相似组 '+(i+1),g.ids.length,group===String(i))).join('')}</div>`+
-  (group?btn('allAI','退出组'):'')+btn('analyze','重新分析')+btn('stopAI','清除'));
+ // Keep the scroll container while reviewing the same analysis.
+ if(list.model!==a){
+  list.model=a;
+  set('aiList',`<div class="hint">相似组 ${a.groups.length}　跳过 ${a.skipped}</div>
+   <div class="aiGroups">${a.groups.map((g,i)=>row('ai-'+i,'相似组 '+(i+1),g.ids.length,false)).join('')}</div>`+
+   btn('allAI','退出组')+btn('analyze','重新分析')+btn('stopAI','清除'));
+ }
+ const rows=list.querySelector('.aiGroups');
+ rows.querySelector('.active')?.classList.remove('active');
+ if(group)rows.children[Number(group)]?.classList.add('active');
+ list.querySelector('[data-cmd="allAI"]').hidden=!group;
 }
 function clearAI(){
  send('stopAI');analysis=null;group='';

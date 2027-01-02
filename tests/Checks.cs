@@ -151,6 +151,8 @@ internal sealed partial class Studio
         }
         await Wait("!!document.querySelector('.welcome')");
         await Snap("start");
+        Send(new {type="notice",text="缩略图缓存已整理"});
+        await Wait("$('toast').textContent==='缩略图缓存已整理' && !active('modalBg')");
         var timer=System.Diagnostics.Stopwatch.StartNew();
         var loading=LoadFolder(root);
         await Wait("shots.length===1021 && !!document.querySelector('.g-cell img')?.naturalWidth");
@@ -248,12 +250,33 @@ internal sealed partial class Studio
         await LoadFolder(subset);
         await Wait("shots.length===18 && !loading");
         await Wait("archive.length===1 && current.cat==='old10' && legacy.length===1 && current.stars===2");
+        await Run("write('v2:'+folderKey,{...read('v2:'+folderKey),cats,archive,catColors:['#112233','#445566']})");
+        await LoadFolder(subset);
+        await Wait("indexed && !loading && folderState.catColors?.[0]==='#112233'");
+        await Run("select(shots[0],{});action('edit-0');action('removeCat')");
+        await Wait("read('v2:'+folderKey).catColors[0]==='#445566' && current.cat==='old10'");
         await Run("action('color-1');action('rate5');action('analyze')");
         await Wait("analysis?.type==='analysis' && analysis.groups.length>0 && shots[0].color===1 && shots[0].stars===5");
         await Wait("analysis.groups.some(g=>g.ids.includes(shots[2].id)&&g.ids.includes(shots[3].id)) && current.cat==='old10'");
         await Run("action('ai-0')");
         await Wait("visible.length>=2 && visible.some(p=>p.ai)");
         await Snap("ai");
+        await Run("""
+            group='';
+            analysis={...analysis,groups:Array.from({length:9},(_,i)=>({
+                ids:[shots[i*2].id,shots[i*2+1].id],best:shots[i*2].id
+            }))};
+            render();
+            window.groupListNode=document.querySelector('.aiGroups');
+            groupListNode.scrollTop=groupListNode.scrollHeight;
+            window.listOffset=groupListNode.scrollTop;
+            groupListNode.children[7].click();
+            """);
+        await Wait("listOffset>0 && group==='7' && visible.length===2 && groupListNode.children[7].classList.contains('active')");
+        await Run("action('next');action('allAI')");
+        await Wait("visible.length===18 && document.querySelector('.aiGroups')===groupListNode && groupListNode.scrollTop===listOffset");
+        await Run("analysis={...analysis,groups:analysis.groups.slice(0,8)};render()");
+        await Wait("document.querySelector('.aiGroups').scrollTop===0");
         await Run("action('option-ai');action('close')");
         await Wait("!opt.ai && !analysis && visible.length===18");
     }
