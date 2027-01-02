@@ -9,11 +9,12 @@
 }
 .ftree-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .ftree-exp {
-  width: 16px; height: 22px; padding: 0; border: none; background: transparent;
-  color: var(--text-3); font-size: 10px; display: inline-grid; place-items: center;
-  cursor: pointer; flex-shrink: 0; border-radius: 3px;
+  width: 17px; height: 22px; padding: 0; border: none; background: transparent;
+  color: var(--text-3); display: inline-grid; place-items: center;
+  cursor: pointer; flex-shrink: 0; border-radius: 4px;
   transition: transform 140ms var(--ease-out), color var(--t-fast), background var(--t-fast);
 }
+.ftree-exp svg { width: 12px; height: 12px; }
 .ftree-exp:hover { background: var(--bg-hover); color: var(--text-1); }
 .ftree-exp.shut { transform: rotate(-90deg); }
 .ftree-exp.leaf { visibility: hidden; pointer-events: none; }
@@ -200,12 +201,15 @@
 
 .grid-caption { display: flex; align-items: center; gap: 5px; height: 17px; font-size: 11px; }
 .grid-caption .truncate { font-family: var(--font-mono); font-weight: 500; color: var(--text-1); flex: 1; }
-.grid-caption b { color: var(--c-star); font-size: 10px; letter-spacing: 0.5px; font-weight: 400; white-space: nowrap; }
+.grid-caption .stars-inline { margin-left: auto; }
+.grid-caption .star-svg { width: 10px; height: 10px; }
 .grid-caption strong { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--text-1); border-left: 1px solid var(--border-hi); padding-left: 5px; line-height: 1; }
 .grid-caption strong.best { color: var(--c-accent-ring); }
-.group-link { padding: 0 3px; border: none; background: transparent; color: var(--text-3); font: 10.5px var(--font-mono); cursor: pointer; white-space: nowrap; }
+.group-link { display: inline-flex; align-items: center; gap: 2px; padding: 0 3px; border: none; background: transparent; color: var(--text-3); font: 10.5px var(--font-mono); cursor: pointer; white-space: nowrap; }
+.group-link svg { width: 11px; height: 11px; }
 .group-link:hover { color: var(--c-accent); }
-.blink { color: var(--c-maybe); font-size: 10px; font-style: normal; white-space: nowrap; }
+.blink { display: inline-flex; align-items: center; gap: 2px; color: var(--c-maybe); font-size: 10px; font-style: normal; white-space: nowrap; }
+.blink svg { width: 11px; height: 11px; }
 
 .technical {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -213,8 +217,8 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
 }
 
-@container (width < 220px) { .grid-caption b { font-size: 9.5px; letter-spacing: 0; } .group-link { display: none; } }
-@container (width < 165px) { .grid-caption b { display: none; } }
+@container (width < 220px) { .grid-caption .star-svg { width: 9px; height: 9px; } .group-link { display: none; } }
+@container (width < 165px) { .grid-caption .stars-inline { display: none; } }
 
 /* Scheme E Modern Waterfall Override (Ultra-clean borderless photography canvas) */
 #wall.waterfall .g-cell {
@@ -246,14 +250,17 @@
 }
 .g-cell:hover .q-tools { opacity: 1; }
 .q-btn {
-  width: 23px; height: 23px; border-radius: 5px;
+  width: 24px; height: 24px; border-radius: 5px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(12, 14, 18, 0.82); backdrop-filter: blur(8px); color: #cfd4dc;
-  font-size: 11px; display: grid; place-items: center; cursor: pointer;
+  display: grid; place-items: center; cursor: pointer;
 }
+.q-btn svg { width: 12px; height: 12px; }
 .q-btn:hover { background: rgba(24, 27, 34, 0.96); color: #fff; }
-.q-btn.pick.on { color: var(--c-pick); border-color: rgba(78, 194, 131, 0.6); }
-.q-btn.reject.on { color: var(--c-reject); border-color: rgba(224, 99, 99, 0.6); }
+.q-btn.pick.on { color: var(--c-pick); border-color: rgba(78, 194, 131, 0.65); }
+.q-btn.pick.on svg { fill: rgba(78, 194, 131, 0.25); }
+.q-btn.reject.on { color: var(--c-reject); border-color: rgba(224, 99, 99, 0.65); }
+.sel-badge svg { width: 11px; height: 11px; stroke-width: 2.6; }
 
 .mark-pill {
   position: absolute; top: 8px; left: 8px; z-index: 4;
@@ -297,11 +304,12 @@
 /* Symmetric Edge Prev/Next Arrows (Loupe) */
 .nav-btn {
   position: absolute; top: 50%; transform: translateY(-50%); z-index: 18;
-  width: 36px; height: 50px; border-radius: var(--r-md);
+  width: 38px; height: 52px; border-radius: var(--r-md);
   border: 1px solid var(--border-hi); background: var(--bg-menu); backdrop-filter: blur(12px);
-  color: var(--text-1); font-size: 22px; display: grid; place-items: center; cursor: pointer;
+  color: var(--text-1); display: grid; place-items: center; cursor: pointer;
   opacity: 0; transition: opacity 150ms ease;
 }
+.nav-btn svg { width: 20px; height: 20px; }
 .stage-main:hover .nav-btn { opacity: 0.72; }
 .nav-btn:hover { opacity: 1 !important; }
 .nav-btn.prev { left: 16px; }
@@ -357,9 +365,12 @@
   position: absolute; right: 14px; top: 14px; transform: none; z-index: 17;
   padding: 9px 6px; border-radius: var(--r-md);
   border: 1px solid var(--border-hi); background: var(--bg-menu); backdrop-filter: blur(12px);
-  color: var(--text-2); font-family: inherit; font-size: 11px; writing-mode: vertical-rl; letter-spacing: 2px;
-  cursor: pointer; opacity: 0.8;
+  color: var(--text-2); font-family: inherit; font-size: 11px;
+  display: inline-flex; flex-direction: column; align-items: center; gap: 5px;
+  cursor: pointer; opacity: 0.82;
 }
+.cat-float-tab span { writing-mode: vertical-rl; letter-spacing: 2px; }
+.cat-float-tab svg { width: 13px; height: 13px; }
 .cat-float-tab:hover { opacity: 1; color: var(--text-1); border-color: var(--c-accent); }
 
 /* Minimap Navigator */
@@ -400,10 +411,11 @@
 .sv-pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .sv-remove {
   position: absolute; top: 8px; right: 8px; z-index: 8;
-  width: 24px; height: 24px; border-radius: 5px;
+  width: 26px; height: 26px; border-radius: 5px;
   border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(14, 16, 20, 0.86); color: #eceef2;
-  font-size: 12px; display: grid; place-items: center; cursor: pointer;
+  display: grid; place-items: center; cursor: pointer;
 }
+.sv-remove svg { width: 13px; height: 13px; }
 .sv-remove:hover { background: var(--c-reject); border-color: var(--c-reject); color: #fff; }
 
 /* Filmstrip */

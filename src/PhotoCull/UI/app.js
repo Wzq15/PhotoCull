@@ -3,13 +3,64 @@ const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const set=(id,value)=>{$(id).innerHTML=value};
 const cls=(id,k,value)=>$(id).classList.toggle(k,value);
-const btn=(cmd,title,on=false)=>`<button type="button" class="btn ${on?'active':''}" data-cmd="${cmd}">${esc(title)}</button>`;
+const btn=(cmd,title,on=false,iconName='')=>`<button type="button" class="btn ${on?'active':''}" data-cmd="${cmd}">${iconName?ic(iconName):''}${esc(title)}</button>`;
 const send=(type,data={})=>chrome.webview.postMessage({type,...data});
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 let img=(p,kind='thumb')=>`img/${p.id}/${kind}`;
 const photo=(p,kind='thumb')=>`<img draggable="false" alt="暂时无法预览" src="${img(p,kind)}">`;
 const active=id=>$(id).classList.contains('open');
-const folderSvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>';
+
+// Unified Lucide-style monoline SVG icon system (1.75px stroke, 24x24 grid)
+const IC={
+ folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
+ flag:'<path d="M4 21V4"/><path d="M4 4h11l-2.2 4.5L15 13H4"/>',
+ reject:'<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+ x:'<path d="M18 6 6 18M6 6l12 12"/>',
+ check:'<polyline points="20 6 9 17 4 12"/>',
+ star:'<polygon points="12 2.6 15 8.7 21.7 9.7 16.8 14.4 18 21.1 12 17.9 6 21.1 7.2 14.4 2.3 9.7 9 8.7 12 2.6"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ minus:'<path d="M5 12h14"/>',
+ more:'<circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+ chevDown:'<polyline points="6 9 12 15 18 9"/>',
+ chevRight:'<polyline points="9 6 15 12 9 18"/>',
+ chevLeft:'<polyline points="15 6 9 12 15 18"/>',
+ arrowUp:'<path d="M12 19V5"/><polyline points="5 12 12 5 19 12"/>',
+ swap:'<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+ link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+ unlink:'<path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><line x1="2" y1="2" x2="22" y2="22"/>',
+ layers:'<path d="m12 3 9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
+ tag:'<path d="M12 2H4a2 2 0 0 0-2 2v8l9.29 9.29a2 2 0 0 0 2.83 0l6.17-6.17a2 2 0 0 0 0-2.83Z"/><circle cx="7" cy="7" r="1.3" fill="currentColor" stroke="none"/>',
+ sliders:'<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--bg-bar)"/><circle cx="15" cy="12" r="2" fill="var(--bg-bar)"/><circle cx="11" cy="18" r="2" fill="var(--bg-bar)"/>',
+ film:'<rect x="2" y="4" width="20" height="16" rx="2"/><line x1="7" y1="4" x2="7" y2="20"/><line x1="17" y1="4" x2="17" y2="20"/><line x1="2" y1="9" x2="7" y2="9"/><line x1="2" y1="15" x2="7" y2="15"/><line x1="17" y1="9" x2="22" y2="9"/><line x1="17" y1="15" x2="22" y2="15"/>',
+ info:'<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><circle cx="12" cy="8.2" r="0.8" fill="currentColor" stroke="none"/>',
+ eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+ eyeOff:'<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/>',
+ gauge:'<path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+ image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/>',
+ barChart:'<path d="M3 19h18"/><path d="M5 19v-5l4-6 4 4 3-7 3 6v8"/>',
+ aperture:'<circle cx="12" cy="12" r="9"/><path d="m14.31 8 5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16 3.95 6.06M14.31 16H2.83M16.62 12l-5.74 9.94"/>',
+ fileText:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+ palette:'<circle cx="13.5" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="currentColor" stroke="none"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-4.9-4.5-8.6-10-8.6Z"/>',
+ cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+ shield:'<path d="M12 3 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6Z"/><polyline points="9 12 11 14 15 10"/>',
+ hardDrive:'<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/><circle cx="6" cy="16" r="0.8" fill="currentColor" stroke="none"/><circle cx="10" cy="16" r="0.8" fill="currentColor" stroke="none"/>',
+ download:'<path d="M12 3v12"/><polyline points="7 11 12 16 17 11"/><path d="M4 19h16"/>',
+ keyboard:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6M7 16h10"/>',
+ gridSm:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+ gridLg:'<rect x="4" y="4" width="16" height="16" rx="2"/>',
+ scan:'<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/>',
+ history:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'
+};
+const ic=(name,clsName='ic')=>`<svg class="${clsName}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[name]||''}</svg>`;
+const starsHtml=(n,max=5)=>`<span class="stars-inline">${Array.from({length:max},(_,k)=>`<svg class="star-svg ${k<n?'on':''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${IC.star}</svg>`).join('')}</span>`;
+const folderSvg=ic('folder','ic-sm');
+const panelIcons={
+ folderList:'folder',markList:'flag',catList:'tag',colorList:'palette',aiList:'layers',
+ starList:'star',qualityList:'gauge',eyesList:'eye',groupList:'history',
+ previewFrame:'image',histBox:'barChart',exposureInfo:'aperture',qualityInfo:'gauge',
+ eyeInfo:'eye',fileInfo:'fileText',starInfo:'star'
+};
+const setTabIcons=['palette','sliders','cpu','shield','hardDrive','download','keyboard'];
 
 const initialColors=['#eb6868','#e9ab42','#4abe91','#5e9fff','#b68ae9'];
 let colors=JSON.parse(localStorage.getItem('palette')||'null')||initialColors.slice();
@@ -416,7 +467,7 @@ function renderFolderTree(){
   const hasKids=kids.length>0,exp=expandedFolders.has(node.path),on=folderFilter===node.path;
   return `<div class="ftree-node">
    <div class="ftree-row">
-    <button type="button" class="ftree-exp ${hasKids?(exp?'':'shut'):'leaf'}" data-fexp="${esc(node.path)}">⌄</button>
+    <button type="button" class="ftree-exp ${hasKids?(exp?'':'shut'):'leaf'}" data-fexp="${esc(node.path)}">${ic('chevDown','ic-xs')}</button>
     <button type="button" class="ftree-btn ${on?'active':''}" data-cmd="folder-${esc(node.path)}" title="${esc(node.path||node.name)}">
      <span class="ftree-l">${folderSvg}<span>${esc(node.name)}</span></span><span class="num">${node.count}</span>
     </button>
@@ -440,15 +491,15 @@ function sidebar(){
   return `<div class="catrow">
    <button type="button" class="nav-row ${tag===name?'active':''}" data-cmd="tag-${i}" title="筛选 · ${esc(name)}">
    ${dot(col)}<span class="truncate">${esc(name)}</span><span class="num">${cc.get(name)||0}</span></button>
-   <button type="button" class="btn cat-edit" data-cmd="edit-${i}" title="重命名 / 换色 / 删除">···</button>
-   <button type="button" class="btn cat-act ${assigned?'on':''}" style="${assigned?`color:${col}`:''}" data-cmd="cat-${i}" title="将选中照片归入此类，再点取消">${assigned?'✓':'＋'}</button></div>`;
+   <button type="button" class="btn cat-edit" data-cmd="edit-${i}" title="重命名 / 换色 / 删除">${ic('more','ic-xs')}</button>
+   <button type="button" class="btn cat-act ${assigned?'on':''}" style="${assigned?`color:${col}`:''}" data-cmd="cat-${i}" title="将选中照片归入此类，再点取消">${ic(assigned?'check':'plus','ic-xs')}</button></div>`;
  }).join('')||'<div class="hint">可自由新建任意数量分类（前 10 类支持快捷键）</div>');
  $('colorList').parentElement.hidden=!opt.marks;
  set('colorList',colors.map((color,i)=>`<button type="button" class="swatch ${tint===i?'chosen':''}" style="--ink:${color}" data-cmd="tint-${i}" title="筛选颜色 ${i+1}"></button>`).join('')+btn('resetFilters','重置'));
  const counts=Array(6).fill(0);
  for(const p of shots)counts[Number(rating(p,'all')||0)]++;
  set('starList',[5,4,3,2,1,0].map(n=>`<button type="button" class="nav-row ${exact===n?'active':''}" data-cmd="exact-${n}" title="${n} 星">
-  <span class="truncate">${n?'★'.repeat(n)+'<i>'+'★'.repeat(5-n)+'</i>':'未标星'}</span><span class="num">${counts[n]}</span></button>`).join(''));
+  <span class="truncate">${n?starsHtml(n):'未标星'}</span><span class="num">${counts[n]}</span></button>`).join(''));
  aiSidebar();
  set('groupList',[['all','全部来源'],['camera','机内已标星'],['side','XMP 旁车'],['local','本地改星']].map(([k,n])=>
   row('origin-'+k,n,shots.filter(p=>k==='all'||Number(rating(p,k))>0).length,origin===k)).join(''));
@@ -476,39 +527,39 @@ function renderInlineFilters(){
  if(!show){set('inlineFilters','');return}
  const catIdx=cats.indexOf(tag);
  set('inlineFilters',
-  `<button type="button" class="c-pill ${tag?'on':''}" data-cmd="quickCat">${tag?dot(colorForCat(catIdx))+esc(tag):'全部分类'} <span>⌄</span></button>`+
-  `<button type="button" class="c-pill ${exact>=0||minStars>0?'on':''}" data-cmd="quickStar">${exact>=0?exact+'★':minStars?minStars+'★ 以上':'星级不限'} <span>⌄</span></button>`+
-  (opt.ai?`<button type="button" class="c-pill ${band?'on':''}" data-cmd="quickBand">${band?bands[band]:'评分不限'} <span>⌄</span></button>`:''));
+  `<button type="button" class="c-pill ${tag?'on':''}" data-cmd="quickCat">${tag?dot(colorForCat(catIdx))+esc(tag):'全部分类'}${ic('chevDown','ic-xs')}</button>`+
+  `<button type="button" class="c-pill ${exact>=0||minStars>0?'on':''}" data-cmd="quickStar">${ic('star','ic-xs')}${exact>=0?exact+' 星':minStars?minStars+' 星以上':'星级不限'}${ic('chevDown','ic-xs')}</button>`+
+  (opt.ai?`<button type="button" class="c-pill ${band?'on':''}" data-cmd="quickBand">${band?bands[band]:'评分不限'}${ic('chevDown','ic-xs')}</button>`:''));
 }
 function toolbar(){
  renderInlineFilters();
  if(mode==='gallery'){
   set('topCenter','画廊');
  }else if(mode==='loupe'){
-  set('topCenter',`${btn('gallery','‹ 画廊')}<span style="font-family:var(--font-mono);font-size:12px">${esc(current?.name||'')}</span><span class="num">${current?visible.indexOf(current)+1:0} / ${visible.length}</span>`);
+  set('topCenter',`${btn('gallery','画廊',false,'chevLeft')}<span style="font-family:var(--font-mono);font-size:12px">${esc(current?.name||'')}</span><span class="num">${current?visible.indexOf(current)+1:0} / ${visible.length}</span>`);
  }else if(mode==='survey'){
-  set('topCenter',`${btn('gallery','‹ 画廊')}<span>多图筛选</span><span class="num">${selected.size} 张</span>`);
+  set('topCenter',`${btn('gallery','画廊',false,'chevLeft')}<span>多图筛选</span><span class="num">${selected.size} 张</span>`);
  }else{
-  set('topCenter',`${btn('gallery','‹ 画廊')}${btn('loupe','大图')}<span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-2)">${esc(pin?.name||'')} vs ${esc(current?.name||'')}</span>`);
+  set('topCenter',`${btn('gallery','画廊',false,'chevLeft')}${btn('loupe','大图')}<span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-2)">${esc(pin?.name||'')} vs ${esc(current?.name||'')}</span>`);
  }
 
  cls('attrBar','hidden',!attr);
- set('attrBar',`<div class="attr-grp"><span>初筛</span>${[['all','全部'],['pick','✓ 已保留'],['reject','✕ 已淘汰'],['unmarked','未初筛']].map(([k,l])=>btn('markFilter-'+k,l,markFilter===k)).join('')}</div>`+
-  `<div class="attr-grp"><span>星级</span>${[0,1,2,3,4,5].map(i=>btn('min-'+i,i?i+'★ 以上':'不限',minStars===i)).join('')}${btn('resetFilters','清除筛选')}</div>`);
+ set('attrBar',`<div class="attr-grp"><span>初筛</span>${[['all','全部',''],['pick','已保留','flag'],['reject','已淘汰','reject'],['unmarked','未初筛','']].map(([k,l,icon])=>btn('markFilter-'+k,l,markFilter===k,icon)).join('')}</div>`+
+  `<div class="attr-grp"><span>星级</span>${[0,1,2,3,4,5].map(i=>btn('min-'+i,i?i+' 星以上':'不限',minStars===i,i?'star':'')).join('')}${btn('resetFilters','清除筛选')}</div>`);
 
  const curZ=mode==='compare'&&!opt.sync&&activeSlot==='pin'?pinZoom:zoom;
  const maxSlider=Math.max(800,Math.ceil(curZ*100));
  const inGrid=mode==='gallery'||mode==='survey';
 
  set('statusLeft',inGrid
-  ?`<span>密度</span><input type="range" min="130" max="420" id="density" value="${opt.gridWidth}" title="拖动或 Ctrl+滚轮 调整缩略图列宽"> ${btn('filter','筛选条',attr||!!minStars)}`
-  :btn('gallery','返回画廊')+btn('film','胶片条',opt.film)+(mode==='loupe'?btn('hud','信息',opt.hud):''));
+  ?`<div class="density-wrap" title="拖动或 Ctrl+滚轮 调整缩略图列宽">${ic('gridLg','ic-sm')}<input type="range" min="130" max="420" id="density" value="${opt.gridWidth}">${ic('gridSm','ic-sm')}</div>${btn('filter','筛选条',attr||!!minStars,'sliders')}`
+  :btn('gallery','返回画廊',false,'chevLeft')+btn('film','胶片条',opt.film,'film')+(mode==='loupe'?btn('hud','信息',opt.hud,'info'):''));
 
  set('galleryTools',current?`${opt.marks&&inGrid?'<div class="tools">'+colorButtons()+'</div>':''}
-  <div class="pill-grp">${btn('pick','✓ 保留',current.mark==='pick')}${btn('reject','✕ 淘汰',current.mark==='reject')}</div>
-  <div class="pill-grp">${[1,2,3,4,5].map(i=>`<button type="button" class="star-btn ${i<=Number(rating(current,'all'))?'on':''}" data-cmd="rate${i}">★</button>`).join('')}${inGrid?btn('rate0','清星'):''}</div>
-  <button type="button" class="btn categoryBtn" data-cmd="rail">${dot(painted(current))} ${esc(current.cat||'分类')} ⌄</button>
-  ${inGrid?'':`<div class="pill-grp">${btn('minus','−')}<input type="range" id="zoom" min="100" max="${maxSlider}" value="${Math.round(curZ*100)}">${btn('plus','＋')}<span id="percent">${Math.round(curZ*100)}%</span>${btn('fit','适应')}${btn('actual','1:1')}</div>`}`:'');
+  <div class="pill-grp">${btn('pick','保留',current.mark==='pick','flag')}${btn('reject','淘汰',current.mark==='reject','reject')}</div>
+  <div class="pill-grp">${[1,2,3,4,5].map(i=>`<button type="button" class="star-btn ${i<=Number(rating(current,'all'))?'on':''}" data-cmd="rate${i}" title="${i} 星">${ic('star','ic-sm')}</button>`).join('')}${inGrid?btn('rate0','清星'):''}</div>
+  <button type="button" class="btn categoryBtn" data-cmd="rail">${dot(painted(current))} ${esc(current.cat||'分类')} ${ic('chevDown','ic-xs')}</button>
+  ${inGrid?'':`<div class="pill-grp"><button type="button" class="btn icon" style="width:22px;height:22px" data-cmd="minus" title="缩小 (-)">${ic('minus','ic-xs')}</button><input type="range" id="zoom" min="100" max="${maxSlider}" value="${Math.round(curZ*100)}"><button type="button" class="btn icon" style="width:22px;height:22px" data-cmd="plus" title="放大 (+)">${ic('plus','ic-xs')}</button><span id="percent">${Math.round(curZ*100)}%</span>${btn('fit','适应',false,'scan')}${btn('actual','1:1')}</div>`}`:'');
 }
 function render(reveal=false){
  document.documentElement.dataset.theme=opt.theme;
@@ -617,7 +668,7 @@ function paint(){
   if(!el){el=document.createElement('div');el.className='folder-sec-head';el.dataset.fhead=h.dir;wall.append(el)}
   oldHeads.delete(h.dir);
   el.style.top=h.y+'px';
-  const html=`<button type="button" class="btn folder-sec-title" data-secfold="${esc(h.dir)}"><span>${h.collapsed?'›':'⌄'}</span>${folderSvg}<span>${esc(h.label)}</span></button>
+  const html=`<button type="button" class="btn folder-sec-title" data-secfold="${esc(h.dir)}">${ic(h.collapsed?'chevRight':'chevDown','ic-xs')}${folderSvg}<span>${esc(h.label)}</span></button>
    <div class="tools"><span class="folder-sec-count">${h.count} 张</span>${btn(folderFilter===h.dir&&h.dir?'folder-':'folder-'+h.dir,folderFilter===h.dir&&h.dir?'查看全部':'仅看此目录')}</div>`;
   if(el.rendered!==html){el.innerHTML=html;el.rendered=html}
  }
@@ -638,12 +689,12 @@ function paint(){
   const stars=Math.max(0,Number(rating(p,'all'))||0);
   const i=p.info;
   const meta=`<div class="grid-caption">${dot(painted(p))}<span class="truncate">${esc(p.name)}${p.pair?' + JPG':''}</span>
-   ${p.group!=null?`<button type="button" class="group-link" data-cmd="ai-${p.group}" title="${group?'退出':'打开'}相似组 ${+p.group+1}">▱${+p.group+1}</button>`:''}
-   ${p.eye?.suspects.length?'<em class="blink">闭眼</em>':''}
-   <b>${'★'.repeat(stars)}<i>${'★'.repeat(5-stars)}</i></b>${p.q?`<strong class="${p.ai?'best':''}">${p.q.embedded?'≈':''}${p.q.score}</strong>`:p.scoreError?'<small class="score-error">失败</small>':''}</div>
+   ${p.group!=null?`<button type="button" class="group-link" data-cmd="ai-${p.group}" title="${group?'退出':'打开'}相似组 ${+p.group+1}">${ic('layers','ic-xs')}${+p.group+1}</button>`:''}
+   ${p.eye?.suspects.length?`<em class="blink">${ic('eyeOff','ic-xs')}闭眼</em>`:''}
+   ${starsHtml(stars)}${p.q?`<strong class="${p.ai?'best':''}">${p.q.embedded?'≈':''}${p.q.score}</strong>`:p.scoreError?'<small class="score-error">失败</small>':''}</div>
    <div class="technical"><span>${[i.shutter,i.aperture,i.iso?'ISO '+i.iso:''].filter(Boolean).map(esc).join('  ')}</span><span>${esc(i.focal||p.cat||'')}</span></div>`;
-  const qtools=`<button type="button" class="q-btn pick ${p.mark==='pick'?'on':''}" data-qmark="pick" data-qpid="${p.id}" title="保留 (P)">✓</button><button type="button" class="q-btn reject ${p.mark==='reject'?'on':''}" data-qmark="reject" data-qpid="${p.id}" title="淘汰 (X)">✕</button>`;
-  const badge=multi&&isSel?'<span class="sel-badge">✓</span>':p.mark?`<span class="mark-pill ${p.mark}"></span>`:'';
+  const qtools=`<button type="button" class="q-btn pick ${p.mark==='pick'?'on':''}" data-qmark="pick" data-qpid="${p.id}" title="保留 (P)">${ic('flag','ic-xs')}</button><button type="button" class="q-btn reject ${p.mark==='reject'?'on':''}" data-qmark="reject" data-qpid="${p.id}" title="淘汰 (X)">${ic('x','ic-xs')}</button>`;
+  const badge=multi&&isSel?`<span class="sel-badge">${ic('check','ic-xs')}</span>`:p.mark?`<span class="mark-pill ${p.mark}"></span>`:'';
   el.title=[p.name,p.folder,p.cat,p.ai,p.scoreError,p.eyeError,p.q?.embedded?'内嵌预览估分':''].filter(Boolean).join(' · ');
   if(el.caption!==meta){el.children[1].innerHTML=meta;el.caption=meta}
   if(el.qtools!==qtools){el.children[2].innerHTML=qtools;el.qtools=qtools}
@@ -655,11 +706,11 @@ function surveyView(){
  const items=visible.filter(p=>selected.has(p));
  set('stageMain',`<div class="viewer-wrap">
   <div class="cmp-bar">
-   <div class="cmp-bar-grp">${btn('gallery','‹ 返回画廊')}<span class="hint">点击右上角 ✕ 移出候选，双击任意张查看大图</span></div>
+   <div class="cmp-bar-grp">${btn('gallery','返回画廊',false,'chevLeft')}<span class="hint">点击右上角关闭按钮移出候选，双击任意张查看大图</span></div>
    <span class="num">同屏筛选 ${items.length} 张</span>
   </div>
   <div class="sv-grid">${items.map(p=>`<div class="sv-card ${p===current?'active':''}" data-id="${p.id}">
-   <button type="button" class="sv-remove" data-svrm="${p.id}" title="移出当前对比">✕</button>
+   <button type="button" class="sv-remove" data-svrm="${p.id}" title="移出当前对比">${ic('x','ic-xs')}</button>
    <div class="sv-pic">${photo(p,'view')}<div class="caption">${dot(painted(p))}<span>${esc(p.name)}</span>${p.q?`<span>${p.q.score}</span>`:''}</div></div>
   </div>`).join('')}</div>
  </div>`);
@@ -684,7 +735,7 @@ function filmstrip(reveal){
   el.color=color;el.stars=value;el.flag=flag;
   const small=el.querySelector('small');
   small.style.display=!color&&!value&&!flag?'none':'flex';
-  small.innerHTML=(color?dot(color):'')+(value?'★'+value:'')+(flag?' !':'');
+  small.innerHTML=(color?dot(color):'')+(value?`<svg class="star-svg on" style="width:9px;height:9px" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5">${IC.star}</svg>${value}`:'')+(flag?ic('eyeOff','ic-xs'):'');
  }
  box.querySelectorAll('.active').forEach(el=>el.classList.remove('active'));
  if(box.children[index]){
@@ -769,7 +820,7 @@ function categoryPopup(){
  const button=document.querySelector('.categoryBtn');
  const box=button.getBoundingClientRect();
  showMenu(cats.map((_,i)=>catBtn(current,i)).join('')+
-  btn('clear','取消分类')+btn('addCat','＋ 新建分类'),box.right,box.top,true);
+  btn('clear','取消分类')+btn('addCat','新建分类',false,'plus'),box.right,box.top,true);
 }
 function showMenu(html,x,y,above=false){
  const menu=$('ctxMenu');
@@ -865,7 +916,7 @@ function upgrade(el,actual=false,retry=false){
 }
 function renderCatRailHtml(){
  if(mode!=='loupe'||!cats.length)return '';
- if(!opt.catRail)return `<button type="button" class="cat-float-tab" data-cmd="toggleCatRail" title="展开右侧悬浮分类栏 (K)">归类 ‹</button>`;
+ if(!opt.catRail)return `<button type="button" class="cat-float-tab" data-cmd="toggleCatRail" title="展开右侧悬浮分类栏 (K)">${ic('chevLeft','ic-xs')}<span>归类</span></button>`;
  const q=catRailQuery.trim().toLowerCase();
  const keys=catKeys();
  const listHtml=cats.map((name,i)=>{
@@ -873,14 +924,14 @@ function renderCatRailHtml(){
   const on=current?.cat===name,col=colorForCat(i);
   return `<button type="button" class="cat-pill-btn ${on?'active':''}" style="${on?`background:${col}22;border-color:${col}77`:''}" data-cmd="cat-${i}" title="${esc(name)}">
    <span style="display:flex;align-items:center;gap:5px;min-width:0">${dot(col)}${i<10?`<span class="key-chip">${esc(keys[i])}</span>`:''}<span class="truncate">${esc(name)}</span></span>
-   ${on?`<span style="color:${col}">✓</span>`:''}
+   ${on?`<span style="color:${col};display:inline-flex">${ic('check','ic-xs')}</span>`:''}
   </button>`;
  }).join('');
  return `<aside class="cat-float-dock" id="catFloatDock">
-  <div class="cat-float-head"><span>归入分类 (${cats.length})</span><button type="button" class="btn icon" style="height:20px;width:20px" data-cmd="toggleCatRail" title="收起 (K)">›</button></div>
+  <div class="cat-float-head"><span>归入分类 (${cats.length})</span><button type="button" class="btn icon" style="height:20px;width:20px" data-cmd="toggleCatRail" title="收起 (K)">${ic('chevRight','ic-xs')}</button></div>
   ${cats.length>6?`<input type="text" class="cat-float-search" id="catRailSearch" placeholder="筛选分类…" value="${esc(catRailQuery)}">`:''}
   <div class="cat-float-list">${listHtml}</div>
-  <div class="cat-float-foot">${current?.cat?btn('clear','不分类'):''}${btn('addCat','＋ 新建')}</div>
+  <div class="cat-float-foot">${current?.cat?btn('clear','不分类'):''}${btn('addCat','新建',false,'plus')}</div>
  </aside>`;
 }
 function viewer(){
@@ -899,13 +950,13 @@ function viewer(){
  }
  cancelUpgrades();
  const cmpBar=compare?`<div class="cmp-bar">
-  <div class="cmp-bar-grp">${btn('loupe','退出对比')}${btn('promote','↑ 候选设为选定')}${btn('swap','⇄ 交换')}</div>
-  <div class="cmp-bar-grp">${btn('prev','‹ 上一候选')}${btn('next','下一候选 ›')}<div class="v-sep"></div>${btn('toggleSync','同步缩放：'+(opt.sync?'开':'关'),opt.sync)}</div>
+  <div class="cmp-bar-grp">${btn('loupe','退出对比',false,'chevLeft')}${btn('promote','候选设为选定',false,'arrowUp')}${btn('swap','交换',false,'swap')}</div>
+  <div class="cmp-bar-grp">${btn('prev','上一候选',false,'chevLeft')}<button type="button" class="btn" data-cmd="next">下一候选${ic('chevRight')}</button><div class="v-sep"></div>${btn('toggleSync','同步缩放：'+(opt.sync?'开':'关'),opt.sync,opt.sync?'link':'unlink')}</div>
  </div>`:'';
  set('stageMain',`<div class="viewer-wrap ${compare?'is-compare':''}">${cmpBar}
   <div class="panes">${compare?pane(pin,'选定','pin'):''}${pane(current,compare?'候选':'','cand')}</div>
  </div>
-  ${compare?'':'<div class="loupe-hud" id="hud"></div><button type="button" class="nav-btn prev" data-cmd="prev">‹</button><button type="button" class="nav-btn next" data-cmd="next">›</button>'}
+  ${compare?'':`<div class="loupe-hud" id="hud"></div><button type="button" class="nav-btn prev" data-cmd="prev" title="上一张 (←)">${ic('chevLeft','ic-lg')}</button><button type="button" class="nav-btn next" data-cmd="next" title="下一张 (→)">${ic('chevRight','ic-lg')}</button>`}
   ${renderCatRailHtml()}
   <div class="minimap" id="map">${photo(current)}<div id="box"></div></div>`);
  wireCatRailSearch();
@@ -1122,7 +1173,7 @@ function exportDialog(){
    const dir=folders.get(p.cat)||'（目标根目录）';
    counts.set(dir,(counts.get(dir)||0)+1);
   }
-  set('exportPreview',[...counts.entries()].map(([d,n])=>`<div class="export-preview-row"><span>📁 ${esc(d)}</span><span class="num">${n} 组</span></div>`).join(''));
+  set('exportPreview',[...counts.entries()].map(([d,n])=>`<div class="export-preview-row"><span style="display:inline-flex;align-items:center;gap:6px">${folderSvg}${esc(d)}</span><span class="num">${n} 组</span></div>`).join(''));
  };
  renderPreview();
  $('scope').onchange=renderPreview;
@@ -1269,7 +1320,7 @@ function hasConflict(scheme){
 function keyFor(k){return opt.keys[k]||bindings[k][1]}
 function settings(){
  cls('settingsBg','open',true);
- set('setTabs',sections.map(([n],i)=>`<button type="button" class="set-tab ${section===i?'active':''}" data-cmd="tab-${i}">${n}</button>`).join(''));
+ set('setTabs',sections.map(([n],i)=>`<button type="button" class="set-tab ${section===i?'active':''}" data-cmd="tab-${i}">${ic(setTabIcons[i]||'sliders','ic-sm')}<span>${n}</span></button>`).join(''));
  const q=$('setSearch').value.trim().toLowerCase();
  $('setHeadTitle').textContent=q?'搜索结果':sections[section][0];
  set('setBody',sections.flatMap(([title,rows],i)=>rows.filter(([,n,d])=>q?(title+n+(d||'')).toLowerCase().includes(q):i===section)
@@ -1394,7 +1445,7 @@ function action(cmd,e={}){
  }
  case 'quickStar':{
   const r=e.target.closest('button').getBoundingClientRect();
-  showMenu([0,5,4,3,2,1].map(n=>btn('min-'+n,n?n+'★ 以上':'星级不限',minStars===n&&exact<0)).join(''),r.left,r.bottom+4);
+  showMenu([0,5,4,3,2,1].map(n=>btn('min-'+n,n?n+' 星以上':'星级不限',minStars===n&&exact<0,n?'star':'')).join(''),r.left,r.bottom+4);
   return;
  }
  case 'quickBand':{
@@ -1504,7 +1555,8 @@ function action(cmd,e={}){
 }
 all('.panel-sec').forEach(sec=>{
  const key=panelKey(sec),span=sec.querySelector('.sec-head>span');
- span.outerHTML=`<button type="button" class="fold" data-cmd="fold-${key}">${span.textContent}</button>`;
+ const pIc=panelIcons[key]?ic(panelIcons[key],'fold-ic'):'';
+ span.outerHTML=`<button type="button" class="fold" data-cmd="fold-${key}">${ic('chevDown','fold-chev')}${pIc}<span>${span.textContent}</span></button>`;
  fold(key,opt.folded.includes(key));
 });
 $('sortBy').onchange=e=>{
@@ -1575,11 +1627,11 @@ document.oncontextmenu=e=>{
  showMenu(`<div class="ctx-title"><span>${esc(p.name)}</span><span>${p.q?p.q.score+' 分':''}</span></div>`+
   btn('loupe','打开大图')+btn('compare','对比模式')+btn('survey','多图筛选')+
   '<div class="ctx-sep"></div>'+
-  btn('pick',p.mark==='pick'?'取消保留':'标记保留')+btn('reject',p.mark==='reject'?'取消淘汰':'标记淘汰')+
-  (opt.ai?'<div class="ctx-sep"></div>'+btn('score','精细评分 · '+selected.size)+(groupItems().length?btn('scoreGroup','整组评分 · '+groupItems().length):'')+btn('eyes','检查所选照片闭眼'):'')+
+  btn('pick',p.mark==='pick'?'取消保留':'标记保留',p.mark==='pick','flag')+btn('reject',p.mark==='reject'?'取消淘汰':'标记淘汰',p.mark==='reject','reject')+
+  (opt.ai?'<div class="ctx-sep"></div>'+btn('score','精细评分 · '+selected.size,false,'gauge')+(groupItems().length?btn('scoreGroup','整组评分 · '+groupItems().length,false,'layers'):'')+btn('eyes','检查所选照片闭眼',false,'eye'):'')+
   (opt.marks?'<div class="tools">'+colorButtons()+'</div>':'')+
   '<div class="ctx-sep"></div>'+
-  cats.map((c,i)=>catBtn(p,i)).join('')+btn('clear','取消分类')+btn('addCat','＋ 新建分类'),e.clientX,e.clientY);
+  cats.map((c,i)=>catBtn(p,i)).join('')+btn('clear','取消分类')+btn('addCat','新建分类',false,'plus'),e.clientX,e.clientY);
 };
 document.oninput=e=>{
  const t=e.target;

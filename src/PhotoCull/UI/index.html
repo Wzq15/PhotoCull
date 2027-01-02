@@ -66,9 +66,9 @@
         <select id="sortBy" title="照片排序" aria-label="照片排序">
           <option value="name">文件名</option>
           <option value="date">拍摄时间</option>
-          <option value="high">技术评分 ↓</option>
-          <option value="low">技术评分 ↑</option>
-          <option value="stars">星级 ↓</option>
+          <option value="high">技术评分（高到低）</option>
+          <option value="low">技术评分（低到高）</option>
+          <option value="stars">星级（高到低）</option>
         </select>
         <button type="button" class="btn icon" id="btnUndo" title="撤销 (Ctrl+Z)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10h11a5 5 0 1 1 0 10H9"/><polyline points="7 6 3 10 7 14"/></svg>
@@ -110,7 +110,9 @@
             <span>分类</span>
             <div class="sec-acts">
               <button type="button" class="btn sec-btn" data-cmd="batchCats" title="批量新建或整理分类目录">批量</button>
-              <button type="button" id="btnAddCat" class="btn sec-btn" title="新建彩色分类目录">＋</button>
+              <button type="button" id="btnAddCat" class="btn icon sec-icon" title="新建彩色分类目录">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
             </div>
           </div>
           <div class="nav-list" id="catList"></div>
@@ -246,7 +248,9 @@
       <div class="set-main">
         <div class="set-head">
           <span class="set-head-title" id="setHeadTitle">通用与外观</span>
-          <button type="button" class="btn icon" id="btnCloseSettings" title="关闭 (Esc)">✕</button>
+          <button type="button" class="btn icon" id="btnCloseSettings" title="关闭 (Esc)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
         <div class="set-body" id="setBody"></div>
       </div>
