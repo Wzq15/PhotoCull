@@ -7,16 +7,14 @@ namespace PhotoCull;
 internal sealed class Embedding : IDisposable
 {
     readonly byte[] bytes;
-    readonly bool deep;
     InferenceSession? session;
     IntelNpu? npu;
     public string Device { get; private set; }="CPU";
 
-    public Embedding(bool deep,string target)
+    public Embedding(string target)
     {
-        this.deep=deep;
-        bytes=Analysis.Model(deep?"dino.onnx":"MobileNetV2");
-        if(!deep&&target is "npu" or "auto"){
+        bytes=Analysis.Model("MobileNetV2");
+        if(target is "npu" or "auto"){
             try { npu=new IntelNpu(bytes);Device="Intel NPU";return; }
             catch(Exception ex) when(ex is not OutOfMemoryException){}
         }
@@ -45,8 +43,7 @@ internal sealed class Embedding : IDisposable
             var tensor=NamedOnnxValue.CreateFromTensor(session!.InputMetadata.Keys.First(),input);
             using var prediction=session.Run([tensor]);
             var vector=prediction.First().AsTensor<float>();
-            // DINOv2 returns the CLS token followed by patch descriptors.
-            return deep?vector.Take(384).ToArray():vector.ToArray();
+            return vector.ToArray();
         } catch(Exception ex) when(Device!="CPU"&&ex is not OutOfMemoryException){
             Dispose();npu=null;Device="CPU";session=Open(false);
             return Predict(input);

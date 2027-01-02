@@ -23,6 +23,7 @@ internal sealed partial class Studio : Window
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args is ["--analysis-worker",var kind,var device])return InferenceWorker.Run(kind,device);
 #if TEST
         return Checks.Run(args);
 #else
@@ -56,7 +57,10 @@ internal sealed partial class Studio : Window
                 Core.WebResourceRequested+=Resource;
                 Core.WebMessageReceived+=Receive;
                 Core.Navigate(Origin+"index.html");
-                _=Task.Run(()=>Pictures.Trim(cacheLimit));
+                _=Task.Run(()=>{
+                    try{Pictures.Trim(cacheLimit);AnalysisQueue.Trim(512L*1024*1024);}
+                    catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+                });
             } catch(Exception e) {
                 MessageBox.Show("请检查 Microsoft Edge WebView2 运行时和本地数据目录。\n"+e.Message,"PhotoCull");
                 Close();
@@ -107,6 +111,7 @@ internal sealed partial class Studio : Window
 
     internal async Task LoadFolder(string dir)
     {
+        analysisJob?.Cancel();analysisJob=null;
         scope.Cancel();
         scope=new();
         var token=scope.Token;
@@ -152,20 +157,26 @@ internal sealed partial class Studio : Window
                     try { await Export(m); }
                     finally { busy=false; Send(new{type="idle"}); }
                     break;
-                case "analyze" when !busy:
-                    await Analyze(m,false);
-                    break;
-                case "eyes" when !busy:
-                    await Analyze(m,true);
+                case "analyze":case "eyes":case "score":
+                    if(busy)Send(new {type="analysisError",run=m.GetProperty("run").GetInt32(),text="请先等待导出结束"});
+                    else await Analyze(m,m.GetProperty("type").GetString()!);
                     break;
                 case "update":
                     await Update(m.GetProperty("action").GetString(),m.TryGetProperty("preview",out var pr)&&pr.GetBoolean());
                     break;
+                case "pauseAI":
+                    analysisJob?.Pause(m.GetProperty("paused").GetBoolean());
+                    break;
                 case "stopAI":
-                    analysisJob?.Cancel();
+                    analysisJob?.Cancel();analysisJob=null;
                     break;
                 case "memory":
                     Pictures.Limit=Math.Clamp(m.GetProperty("mb").GetInt32(),48,192);
+                    break;
+                case "analysisCache":
+                    if(analysisJob!=null){Send(new{type="notice",text="请先停止分析"});break;}
+                    await Task.Run(()=>AnalysisQueue.Trim(0));
+                    Send(new{type="notice",text="已清理本机分析缓存，本次浏览结果保留"});
                     break;
                 case "cache":
                     cacheLimit=Math.Clamp(m.GetProperty("mb").GetInt32(),0,4096)*1024L*1024;

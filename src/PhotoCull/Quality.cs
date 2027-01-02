@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace PhotoCull;
 
-internal record Quality(int score,int natural,int detail,int exposure);
+internal record Quality(int score,int natural,int detail,int exposure,int noise,bool subject,bool paired);
 
 // OpenCV LIVE BRISQUE SVR. The model predicts distortion (lower is better).
 // Evaluate natural scene statistics on the preview, never on the original file.
@@ -93,15 +93,16 @@ internal static class QualityModel
         }
     }
 
-    internal static Quality Evaluate(byte[] pixels,int w,int h)
+    internal static (int natural,int exposure) Evaluate(byte[] pixels,int w,int h)
     {
         var g=new double[w*h];
         int clipped=0;
-        double energy=0;
         for(int i=0;i<g.Length;i++){
             g[i]=(77*pixels[3*i]+150*pixels[3*i+1]+29*pixels[3*i+2])/256d;
-            if(g[i]<5||g[i]>250)clipped++;
-            if(i>=2*w&&i%w>=2)energy+=Math.Pow(4*g[i-w-1]-g[i-w-2]-g[i-w]-g[i-2*w-1]-g[i-1],2);
+            int low=Math.Min(pixels[i*3],Math.Min(pixels[i*3+1],pixels[i*3+2]));
+            int high=Math.Max(pixels[i*3],Math.Max(pixels[i*3+1],pixels[i*3+2]));
+            if(high<=4||low>=250)clipped+=3;
+            else if(high>=254)clipped++;
         }
         var f=new List<double>(36);
         Features(g,w,h,f);
@@ -123,8 +124,6 @@ internal static class QualityModel
             distortion+=weights[i]*Math.Exp(-gamma*d);
         }
         int Score(double x)=>(int)Math.Round(Math.Clamp(x,0,100));
-        int natural=Score(100-distortion),detail=Score(13*Math.Log(1+energy/g.Length));
-        int exposure=Score(100-200d*clipped/g.Length);
-        return new(Score(.65*natural+.20*detail+.15*exposure),natural,detail,exposure);
+        return (Score(100-distortion),Score(100-200d*clipped/(3*g.Length)));
     }
 }

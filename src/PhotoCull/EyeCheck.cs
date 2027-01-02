@@ -4,13 +4,8 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace PhotoCull;
 
 internal record EyeResult(int checkedFaces,int uncertain,double[][] suspects);
-internal record EyeBatch(Dictionary<string,EyeResult> results,int skipped)
-{
-    public string type=>"eyes";
-}
-
 // Manual, independent pass. Never constructed by the quality/grouping pipeline.
-internal static class EyeCheck
+internal sealed class EyeCheck : IDisposable
 {
     record Face(double X,double Y,double W,double H,double Angle,double Score,bool Usable)
     {
@@ -88,30 +83,26 @@ internal static class EyeCheck
         return Closed(Ratio(33,160,158,133,153,144),Ratio(362,385,387,263,373,380));
     }
 
-    public static async Task<EyeBatch> Run(Shot[] shots,Action<int> progress,CancellationToken token)
+    readonly InferenceSession detector,mesh;
+    public EyeCheck()
     {
         using var options=new SessionOptions {IntraOpNumThreads=2,InterOpNumThreads=1};
-        using var detector=new InferenceSession(Analysis.Model("yunet.onnx"),options);
-        using var mesh=new InferenceSession(Analysis.Model("mesh.onnx"),options);
-        var results=new Dictionary<string,EyeResult>();
-        int skipped=0;
-        foreach(var shot in shots){
-            token.ThrowIfCancellationRequested();
-            try {
-                var (pixels,w,h)=Analysis.Rgb(await Pictures.Get(shot,"view",token),1600);
-                var suspects=new List<double[]>();
-                int count=0,uncertain=0;
-                foreach(var b in Locate(detector,pixels,w,h)){
-                    token.ThrowIfCancellationRequested();
-                    var closed=Classify(mesh,b,pixels,w,h);
-                    if(closed==null){uncertain++;continue;}
-                    count++;
-                    if(closed.Value)suspects.Add([Math.Clamp(b.X/w,0,1),Math.Clamp(b.Y/h,0,1)]);
-                }
-                results[shot.Id]=new(count,uncertain,suspects.ToArray());
-            } catch(Exception ex) when(Pictures.ImageFailure(ex)){skipped++;}
-            progress(results.Count+skipped);
+        detector=new InferenceSession(Analysis.Model("yunet.onnx"),options);
+        mesh=new InferenceSession(Analysis.Model("mesh.onnx"),options);
+    }
+    public void Dispose(){detector.Dispose();mesh.Dispose();}
+
+    public EyeResult Inspect(byte[] data)
+    {
+        var (pixels,w,h)=Analysis.Rgb(data,1600);
+        var suspects=new List<double[]>();
+        int count=0,uncertain=0;
+        foreach(var b in Locate(detector,pixels,w,h)){
+            var closed=Classify(mesh,b,pixels,w,h);
+            if(closed==null){uncertain++;continue;}
+            count++;
+            if(closed.Value)suspects.Add([Math.Clamp(b.X/w,0,1),Math.Clamp(b.Y/h,0,1)]);
         }
-        return new(results,skipped);
+        return new(count,uncertain,suspects.ToArray());
     }
 }

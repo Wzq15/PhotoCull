@@ -10,27 +10,36 @@
 </head>
 <body>
   <div class="app" id="app">
-    <!-- Top Bar -->
-    <header class="topbar">
-      <div class="tb-left">
-        <button type="button" class="brand" id="btnBrandHome" title="返回画廊" style="border:none;background:transparent;cursor:pointer;font-family:inherit;">
+    <nav id="menuBar"><button type="button" class="brand" id="btnBrandHome" title="返回画廊" style="border:none;background:transparent;cursor:pointer;font-family:inherit;">
           <span class="brand-icon"></span>
           <span>PhotoCull</span>
         </button>
         <div class="v-sep"></div>
+
+      <button class="btn" data-cmd="menu-0">文件</button><button class="btn" data-cmd="menu-1">编辑</button><button class="btn" data-cmd="menu-2">查看</button><button class="btn" data-cmd="menu-3">照片</button><button class="btn" data-cmd="menu-4">分析</button><button class="btn" data-cmd="menu-5">工具</button><button class="btn" data-cmd="menu-6">帮助</button>
+      <div id="taskLine"></div>
+    </nav>
+    <header class="topbar">
+      <div class="tb-left"><button class="btn icon" id="btnToggleLeft" title="左面板">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
         <button class="btn" id="btnSource" title="切换照片目录">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
           <span id="sourceLabel">打开文件夹</span>
         </button>
-        <button class="btn icon" id="btnToggleLeft" title="左面板">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
-        </button>
+        <span id="fileCount"></span>
       </div>
 
       <!-- Contextual Navigation -->
       <div class="tb-center" id="topCenter"></div>
 
       <div class="tb-right">
+        <button class="btn" data-cmd="groupToggle" id="groupToggle"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8L12 3L22 8L12 13ZM2 12L12 17L22 12M2 16L12 21L22 16"/></svg>相似分组</button>
+        <select id="sortBy" title="照片排序" aria-label="照片排序">
+          <option value="name">文件名</option><option value="date">拍摄时间</option>
+          <option value="high">技术评分 ↓</option><option value="low">技术评分 ↑</option>
+          <option value="stars">星级 ↓</option>
+        </select>
         <button class="btn icon" id="btnUndo" title="撤销">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10h11a5 5 0 1 1 0 10H9"/><polyline points="7 6 3 10 7 14"/></svg>
         </button>
@@ -54,24 +63,24 @@
       <!-- Left Navigator -->
       <aside class="sidebar" id="leftPanel">
         <div class="panel-sec">
-          <div class="sec-head"><span>自定义分类</span><button id="btnAddCat" class="btn">＋ 新建</button></div>
+          <div class="sec-head"><span>分类</span><button id="btnAddCat" class="btn">＋ 新建</button></div>
           <div class="nav-list" id="catList"></div>
         </div>
         <div class="panel-sec">
           <div class="sec-head"><span>颜色标记</span><button class="btn" data-cmd="colors">自定义</button></div>
           <div class="tools" id="colorList"></div>
         </div>
+        <div class="panel-sec"><div class="sec-head"><span>星级</span></div><div id="starList"></div></div>
+        <div class="panel-sec"><div class="sec-head"><span>技术评分</span></div><div id="qualityList"></div></div>
         <div class="panel-sec">
-          <div class="sec-head"><span>本地 AI</span></div>
-          <div id="aiList"></div>
-        </div>
-        <div class="panel-sec" style="flex:1;">
           <div class="sec-head">
             <span>星级来源</span>
             <button class="btn" id="btnAllGroups" style="height:20px;padding:0 5px;font-size:11px;">清除</button>
           </div>
           <div class="nav-list" id="groupList"></div>
         </div>
+        <div class="panel-sec"><div class="sec-head"><span>相似照片</span></div><div id="aiList"></div></div>
+        <div class="panel-sec"><div class="sec-head"><span>闭眼复核</span></div><div id="eyesList"></div></div>
       </aside>
 
       <!-- Center Stage -->
@@ -93,6 +102,7 @@
             </div>
             <div class="preview-frame" id="previewFrame" title="双击打开大图"></div>
             <div class="preview-foot" id="previewFoot"></div>
+            <div class="hint" id="previewSize"></div>
           </div>
 
           <div class="panel-sec">
@@ -105,7 +115,13 @@
           </div>
 
           <div class="panel-sec">
-            <div class="sec-head"><span>文件与参数</span></div>
+            <div class="sec-head"><span>拍摄参数</span></div>
+            <div class="kv-list" id="exposureInfo"></div>
+          </div>
+          <div class="panel-sec"><div class="sec-head"><span>技术质量</span></div><div id="qualityInfo"></div></div>
+          <div class="panel-sec"><div class="sec-head"><span>闭眼检查</span></div><div id="eyeInfo"></div></div>
+          <div class="panel-sec">
+            <div class="sec-head"><span>文件信息</span></div>
             <div class="kv-list" id="fileInfo"></div>
           </div>
 
@@ -123,7 +139,7 @@
     <!-- Bottom Status Bar with Independent Bottom-Right Immersive Switch -->
     <footer class="statusbar">
       <div class="sb-l" id="statusLeft"></div>
-      <div class="sb-r">
+      <div id="galleryTools" class="tools"></div><div class="sb-r">
         <span id="statusStats" style="font-family:var(--font-mono);"></span>
         <div class="v-sep" style="height:12px;"></div>
         <button class="imm-btn" id="btnImmersive" title="进入沉浸全屏">

@@ -9,7 +9,7 @@
 - [ONNX Runtime DirectML 1.24.4](https://github.com/microsoft/onnxruntime) © Microsoft Corporation，使用 MIT 许可，见 ONNXRuntime-LICENSE 与 ONNXRuntime-ThirdPartyNotices.txt。
 - [Microsoft.AI.DirectML 1.15.4](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4) © Microsoft Corporation，见 DirectML.txt。
 - [OpenVINO.runtime.win 2025.4.0](https://www.nuget.org/packages/OpenVINO.runtime.win/2025.4.0) 用于 Intel NPU，见 OpenVINO.txt。
-- [DINOv2 Small](https://huggingface.co/Xenova/dinov2-small/tree/c2bb04a51fab207c420665f1946016107bffc701) 量化 ONNX 权重，原模型 © Meta Platforms, Inc.，Apache 2.0。
+- [YOLOX](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox) 的 object_detection_yolox_2022nov.onnx，源自 [Megvii YOLOX](https://github.com/Megvii-BaseDetection/YOLOX)，Apache 2.0。仅用于定位技术质量采样区域。
 - [OpenCV contrib BRISQUE](https://github.com/opencv/opencv_contrib/tree/4.12.0/modules/quality/samples) 使用 LIVE SVR 模型及特征范围，Apache 2.0。PhotoCull 在 C# 中计算双尺度特征，预览分数可能与 OpenCV 默认实现不同。
 - [YuNet 2023mar](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet) © Shiqi Yu，MIT，见 YuNet.txt。
 - [MediaPipe Face Landmarker](https://huggingface.co/t9749/mediapipe-face-landmarker-onnx/tree/5c3cc92b90fee044d05504404ed52983b3fd8eab) 的关键点 ONNX 权重，Apache 2.0，见 Apache-2.0.txt。

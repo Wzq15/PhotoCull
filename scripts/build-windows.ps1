@@ -30,7 +30,7 @@ Get-ModelAsset 'mesh.onnx' 'https://huggingface.co/t9749/mediapipe-face-landmark
 Get-ModelAsset 'model.yml' 'https://raw.githubusercontent.com/opencv/opencv_contrib/4.12.0/modules/quality/samples/brisque_model_live.yml' '4c44c7eec9e5139830c0bb0e4a044c9cd351ba5bbc9e3798beca3243e2782ff4'
 Get-ModelAsset 'range.yml' 'https://raw.githubusercontent.com/opencv/opencv_contrib/4.12.0/modules/quality/samples/brisque_range_live.yml' 'a18427f4f7ad087524bd0d63389649a3899b51ca6d44a4d5f8d8171f1f914a9c'
 Get-ModelAsset 'yunet.onnx' 'https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx' '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'
-Get-ModelAsset 'dino.onnx' 'https://huggingface.co/Xenova/dinov2-small/resolve/c2bb04a51fab207c420665f1946016107bffc701/onnx/model_quantized.onnx' '3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917'
+Get-ModelAsset 'yolox.onnx' 'https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox/object_detection_yolox_2022nov.onnx' 'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063'
 $project = [xml](Get-Content src/PhotoCull/PhotoCull.csproj -Raw)
 $version = [string]$project.Project.PropertyGroup[0].Version
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Missing app version' }

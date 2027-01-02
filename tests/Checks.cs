@@ -11,6 +11,38 @@ internal static class Checks
         if(!ok) throw new InvalidOperationException(name);
         File.AppendAllText(log,"PASS "+name+"\n");
     }
+    static (JobResult job,Dictionary<string,Quality> scores,Dictionary<string,EyeResult> results) AnalyzeShots(
+        Shot[] shots,string kind,string device="cpu",bool refresh=true,bool simulateExit=false)
+    {
+        using var queue=new AnalysisQueue(default){SimulateExit=simulateExit};
+        Dictionary<string,Quality> scores=[];
+        Dictionary<string,EyeResult> eyes=[];
+        var job=queue.Run(shots,kind,device,refresh,(_,q,e)=>{
+            foreach(var entry in q)scores.Add(entry.Key,entry.Value);
+            foreach(var entry in e)eyes.Add(entry.Key,entry.Value);
+        }).GetAwaiter().GetResult();
+        return (job,scores,eyes);
+    }
+
+    static void MetricChecks()
+    {
+        var sharp=new byte[192*192*3];
+        var blurred=new byte[sharp.Length];
+        var noisy=new byte[sharp.Length];
+        var random=new Random(71);
+        for(int i=0;i<sharp.Length;i+=3){
+            int x=i/3%192,y=i/3/192;
+            Array.Fill(sharp,(byte)(((x/12+y/12)%2)*210+20),i,3);
+            Array.Fill(blurred,(byte)(125+46*Math.Sin(x*Math.PI/12)*Math.Sin(y*Math.PI/12)),i,3);
+            Array.Fill(noisy,(byte)random.Next(84,168),i,3);
+        }
+        var a=LocalMetrics.Measure(sharp,192,192);
+        var b=LocalMetrics.Measure(blurred,192,192);
+        var c=LocalMetrics.Measure(noisy,192,192);
+        File.AppendAllText(log,$"sharp {a}, soft {b}, noise {c}\n");
+        Check(a.detail>b.detail&&a.noise>c.noise,"sharp vs soft detail and noise");
+    }
+
     static void CheckReleaseCases(Shot original,string dir)
     {
         string source=Directory.CreateDirectory(Path.Combine(dir,"pairs")).FullName;
@@ -30,7 +62,7 @@ internal static class Checks
         Check(cancelled,"cancelled preview");
         using var stopAI=new CancellationTokenSource();
         cancelled=false;
-        try { Analysis.Run([original],_=>stopAI.Cancel(),stopAI.Token).GetAwaiter().GetResult(); }
+        try { using var queue=new AnalysisQueue(stopAI.Token);queue.Run([original],"analyze","cpu",true,(_,_,_)=>stopAI.Cancel()).GetAwaiter().GetResult(); }
         catch(OperationCanceledException) { cancelled=true; }
         Check(cancelled,"analysis cancelled at final progress");
         string side=Path.ChangeExtension(raw.FullName,".xmp");
@@ -122,17 +154,34 @@ internal static class Checks
             refused=false;
             try { Transfer.One(new(moved,"bad",2),folder,false); } catch(System.Xml.XmlException) { refused=true; }
             Check(refused&&!File.Exists(Path.Combine(folder,"bad","frame00.dng")),"unsafe XMP");
-            var ai=Analysis.Run(shots.Take(4).ToArray(),_=>{},default).GetAwaiter().GetResult();
+            MetricChecks();
+            var firstFour=shots.Take(4).ToArray();
+            var grouping=AnalyzeShots(firstFour,"analyze",simulateExit:true);
+            var ai=grouping.job;
+            Check(ai.recoveries==1&&grouping.scores.Count==0&&grouping.results.Count==0,"worker crash recovery and no implicit scoring");
             Check(ai.skipped==0 && ai.groups.Any(g=>g.ids.Contains(shots[2].Id)&&g.ids.Contains(shots[3].Id)),"ONNX duplicate recognition");
             Check(!ai.groups.Any(g=>g.ids.Contains(shots[0].Id)&&g.ids.Contains(shots[2].Id)),"distinct frames");
             Check(!ai.groups.Any(g=>g.ids.Contains(shots[0].Id)&&g.ids.Contains(shots[1].Id)),"portrait and landscape separated");
-            Check(ai.scores.Count==4&&ai.scores.Values.All(v=>v.score is >=0 and <=100),"quality range");
-            Check(ai.groups.All(g=>g.ids.Max(id=>ai.scores[id].score)==ai.scores[g.best].score),"group best by score");
+            var scored=AnalyzeShots(firstFour,"score");
+            Check(scored.scores.Count==4&&scored.scores.Values.All(v=>v.score is >=0 and <=100),"quality range");
+            Check(AnalyzeShots(firstFour,"score",refresh:false).job.reused==4,"reuse completed scores");
             Check(EyeCheck.Closed(.11,.13)==true&&EyeCheck.Closed(.30,.32)==false&&EyeCheck.Closed(.12,.24)==null,"blink versus wink");
-            var noFace=EyeCheck.Run([shots[0]],_=>{},default).GetAwaiter().GetResult();
+            var noFace=AnalyzeShots([shots[0]],"eyes");
             Check(noFace.results[shots[0].Id].checkedFaces==0,"no face not interpreted as eyes open");
-            var detailed=Analysis.Run([shots[2],shots[3]],_=>{},default,true).GetAwaiter().GetResult();
-            Check(detailed.groups.Length==1&&detailed.scores[shots[2].Id]==ai.scores[shots[2].Id],"DINO grouping independent from score");
+            Check(AnalyzeShots(firstFour,"analyze",refresh:false).job.reused==4,"feature cache");
+            using(var queue=new AnalysisQueue(default)){
+                queue.Pause(true);
+                var paused=queue.Run(firstFour,"analyze","cpu",false,(_,_,_)=>{});
+                Check(!paused.IsCompleted,"pause");
+                queue.Pause(false);
+                Check(paused.GetAwaiter().GetResult().reused==4,"resume");
+            }
+            if(Environment.GetEnvironmentVariable("PHOTOCULL_STRESS")=="1"){
+                var many=AnalyzeShots(shots,"analyze").job;
+                Check(many.skipped==0&&many.recoveries==0,"1021 photo grouping");
+                var manyScores=AnalyzeShots(shots,"score");
+                Check(manyScores.job.skipped==0&&manyScores.scores.Count==shots.Length,"1021 photo manual scoring");
+            }
             UpdateChecks(dir);
             if(Environment.GetEnvironmentVariable("PHOTOCULL_TEST_RELEASE") is {} package){
                 using var zip=File.OpenRead(package);
@@ -142,11 +191,12 @@ internal static class Checks
             }
             if(Directory.Exists(Path.Combine(dir,"portrait"))){
                 var photos=Catalog.Scan(Path.Combine(dir,"portrait"),default).ToArray();
-                var faces=EyeCheck.Run(photos,_=>{},default).GetAwaiter().GetResult();
+                var faces=AnalyzeShots(photos,"eyes");
                 File.AppendAllText(log,JsonSerializer.Serialize(faces.results.Values)+"\n");
+                File.AppendAllText(log,JsonSerializer.Serialize(AnalyzeShots(photos,"score").scores.Values)+"\n");
                 foreach(string dev in new[]{"npu","gpu"}){
-                    var result=Analysis.Run(photos,_=>{},default,false,dev).GetAwaiter().GetResult();
-                    Check(result.skipped==0,dev+" resolved to "+result.device+" "+JsonSerializer.Serialize(result.scores.Values));
+                    var result=AnalyzeShots(photos,"analyze",dev).job;
+                    Check(result.skipped==0,dev+" resolved to "+result.device);
                 }
             }
             if(args.Length==1)return 0;
@@ -251,7 +301,49 @@ internal sealed partial class Studio
         await Run("action('undo');action('colors');document.querySelector('.palette input').value='#bb3344';action('saveColors');action('tint-2')");
         await Wait("visible.length===4 && colors[0]==='#bb3344'");
         await Run("action('resetFilters');select(shots[0],{});");
+        await Wait("all('.g-cell').every(el=>el.querySelector('.grid-caption').getBoundingClientRect().top>=el.firstChild.getBoundingClientRect().bottom-1)");
         await Snap("wall");
+        await Run("action('fold-exposureInfo');action('panels')");
+        await Wait("$('wall').classList.contains('dense') && $('exposureInfo').offsetHeight===0");
+        await Run("action('panels');action('fold-exposureInfo');document.querySelector('[data-cmd=menu-4]').click()");
+        await Wait("active('ctxMenu') && !!document.querySelector('#ctxMenu [data-cmd=score]')");
+        await Run("""
+            cls('ctxMenu','open',false);opt.keys.next='6';
+            window.beforeKeys=shots.slice(0,2).map(p=>localStorage.getItem('v2:s'+p.id)).join();
+            document.dispatchEvent(new KeyboardEvent('keydown',{key:'6'}));
+            """);
+        await Wait("current===shots[1] && shots[0].cat===cats[0] && window.beforeKeys===shots.slice(0,2).map(p=>localStorage.getItem('v2:s'+p.id)).join()");
+        await Run("opt.scheme='fn';opt.keys.next='Shift+F1';select(shots[0],{});selected.add(shots[1]);document.dispatchEvent(new KeyboardEvent('keydown',{key:'F1',shiftKey:true}))");
+        await Wait("current===shots[1] && shots[0].cat===cats[0] && window.beforeKeys===shots.slice(0,2).map(p=>localStorage.getItem('v2:s'+p.id)).join()");
+        await Run("delete opt.keys.next;action('settings');action('record-next');document.dispatchEvent(new KeyboardEvent('keydown',{key:'F1',shiftKey:true}))");
+        await Wait("record==='next' && !opt.keys.next");
+        await Run("action('close');opt.scheme='num';select(shots[0],{});save()");
+        await Run("""
+            window.origImg=img;window.rawFlags=shots.slice(0,2).map(p=>p.raw);
+            shots[0].raw=shots[1].raw=true;opt.embedded=true;
+            window.fake={};
+            for(const width of [320,2048,3000,4096]){
+              const canvas=document.createElement('canvas');canvas.width=width;canvas.height=width/4;
+              const ctx=canvas.getContext('2d');ctx.fillStyle='#356699';ctx.fillRect(0,0,width,width/4);
+              window.fake[width]=canvas.toDataURL();
+            }
+            window.emb=320;window.failId='';
+            img=(p,k='thumb')=>k==='thumb'?window.origImg(p,k):k==='full'&&p.id===window.failId?'data:image/png;base64,AA==':
+                window.fake[k==='view'?2048:k==='full'?4096:window.emb];
+            view('compare');action('actual');
+            """);
+        await Wait("all('.pane').every(el=>el.dataset.detail==='full' && el.firstChild.naturalWidth===4096)");
+        await Run("action('fit');action('swap');action('actual')");
+        await Wait("pin===shots[1] && all('.pane').every(el=>el.firstChild.naturalWidth===4096)");
+        await Run("action('fit');window.failId=shots[0].id;action('swap');action('actual')");
+        await Wait("all('.pane')[0].firstChild.naturalWidth===2048 && !!all('.pane')[0].querySelector('.preview-state') && all('.pane')[1].firstChild.naturalWidth===4096");
+        await Run("view('loupe');magnify(2)");
+        await Wait("all('.pane')[0].firstChild.naturalWidth===4096");
+        await Run("view('gallery');select(shots[0],{});view('loupe');magnify(2)");
+        await Wait("all('.pane')[0].dataset.detail==='preview' && all('.pane')[0].firstChild.naturalWidth===2048");
+        await Run("window.emb=3000;view('gallery');view('loupe');magnify(2)");
+        await Wait("all('.pane')[0].dataset.detail==='preview' && all('.pane')[0].firstChild.naturalWidth===3000");
+        await Run("img=window.origImg;opt.embedded=false;window.rawFlags.forEach((v,i)=>shots[i].raw=v);view('gallery');select(shots[0],{})");
         await Run("document.querySelector('.g-cell').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('#ctxMenu [data-cmd=compare]').click();action('actual')");
         await Wait("all('.pane').length===2 && all('.pane').every(el=>el.dataset.detail==='full'&&el.firstChild.naturalWidth>0)");
         await Run("magnify(2)");
@@ -299,7 +391,9 @@ internal sealed partial class Studio
         await Run("action('color-1');action('rate5');action('analyze')");
         await Wait("analysis?.type==='analysis' && analysis.groups.length>0 && shots[0].color===1 && shots[0].stars===5");
         await Wait("analysis.groups.some(g=>g.ids.includes(shots[2].id)&&g.ids.includes(shots[3].id)) && current.cat==='old10'");
-        await Wait("shots.every(p=>p.q && !p.eye) && !job");
+        await Wait("shots.every(p=>!p.q && !p.eye) && !job");
+        await Run("action('score')");
+        await Wait("!job && shots.filter(p=>p.q).length===1 && !!current.q");
         await Run("window.beforeEye=JSON.stringify(analysis);action('eyes')");
         await Wait("!job && shots.filter(p=>p.eye).length===1 && current.eye.checkedFaces===0");
         await Wait("JSON.stringify(analysis)===window.beforeEye && current.cat==='old10' && current.stars===5");
@@ -309,15 +403,52 @@ internal sealed partial class Studio
         await Wait("visible.length===1 && current===shots[1]");
         await Run("action('face-0')");
         await Wait("mode==='loupe' && zoom===5 && cx===.6 && cy===.4");
-        await Run("action('gallery');action('clearEyes');action('scoreSort')");
+        await Run("action('gallery');action('clearEyes');action('ai-0');window.expected=visible.length;action('scoreGroup')");
+        await Wait("!job && visible.length===window.expected && visible.every(p=>p.q) && shots.filter(p=>p.q).length<=visible.length+1 && visible[0].ai!==''");
+        await Run("action('allAI');$('sortBy').value='low';$('sortBy').onchange({target:$('sortBy')})");
+        await Wait("!visible.at(-1).q && visible.every((p,i)=>!i||!p.q||visible[i-1].q.score<=p.q.score)");
+        await Run("action('scoreAll')");
+        await Wait("!job && shots.every(p=>p.q)");
+        await Run("$('sortBy').value='high';$('sortBy').onchange({target:$('sortBy')})");
         await Wait("shots.every(p=>!p.eye)&&visible.every((p,i)=>!i||visible[i-1].q.score>=p.q.score)");
         await Run("action('updates')");
         await Wait("document.querySelector('.release')?.textContent.includes('选择下载目录')");
+        await Run("checkUpdates('info')");
+        await Wait("!!update.version && document.querySelector('.release').textContent.includes(update.version)");
         await Snap("update");
         await Run("action('close');action('ai-0')");
         await Wait("visible.length>=2 && visible.some(p=>p.ai)");
         await Snap("ai");
+        await Run("action('topThree')");
+        await Wait("visible.length<=3 && visible.every(p=>p.rank<=3)");
+        await Run("action('topPair')");
+        await Wait("mode==='compare' && pin.rank===1 && current.rank===2");
+        await Run("view('gallery');action('allAI');action('clearScores');select(shots[2],{});action('score');action('pauseAI')");
+        await Wait("job?.paused===true || !job");
+        await Run("if(job)action('pauseAI')");
+        await Wait("!job && shots.filter(p=>p.q).length===1 && current===shots[2]");
+        await Run("action('analyzeSelected')");
+        await Wait("!job && analysis.groups.length>0");
+        await Run("select(shots[3],{ctrlKey:true});action('analyzeSelected')");
+        await Wait("!job && analysis.groups.length===1 && analysis.groups[0].ids.length===2");
+        await Run("action('analysisCache')");
+        await Wait("$('toast').textContent.includes('已清理本机分析缓存')");
         await Run("action('option-ai');action('close')");
         await Wait("!opt.ai && !analysis && visible.length===18");
+        var showcase=Path.Combine(dir,"showcase");
+        if(Directory.Exists(showcase)){
+            await Run("action('option-ai');action('close');opt.theme='dark';attr=false;order='name'");
+            await LoadFolder(showcase);
+            await Wait("!loading && !!current");
+            await Run("""
+                cats=['飞行','栖息','环境','特写','待复看'];
+                shots.forEach((p,i)=>change(p,{cat:cats[i%5],stars:3+i%3}));select(shots[1],{});action('scoreAll');
+                """);
+            await Wait("!job && shots.every(p=>p.q)");
+            await Task.Delay(2600);
+            await Snap("gallery");
+            await Run("action('panels')");
+            await Snap("compact");
+        }
     }
 }
