@@ -36,8 +36,18 @@ internal static class Checks
         string side=Path.ChangeExtension(raw.FullName,".xmp");
         var photo=single with {Sidecar=side};
         string output=Path.Combine(dir,"unsafe-side");
-        foreach(string invalid in new[]{"rdf:about='other' xmp:Rating='4'","xmp:Rating='9'","rdf:nodeID='other' xmp:Rating='1'"}) {
-            string xml=$"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:xmp='{Catalog.Xmp}' {invalid}/></rdf:RDF>";
+        string Rdf(string content) =>
+            $"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#' xmlns:xmp='{Catalog.Xmp}'>{content}</rdf:RDF>";
+        string Wrapped(string content) => $"<x:xmpmeta xmlns:x='adobe:ns:meta/'>{content}</x:xmpmeta>";
+        var simple=Rdf("<rdf:Description><xmp:Rating>5</xmp:Rating></rdf:Description>");
+        foreach(string xml in new[]{
+            Rdf("<rdf:Description rdf:about='other' xmp:Rating='4'/>"),
+            Rdf("<rdf:Description xmp:Rating='9'/>"),
+            Rdf("<rdf:Description rdf:nodeID='other' xmp:Rating='1'/>"),
+            Rdf("<rdf:Description><xmp:Rating rdf:resource='other'>5</xmp:Rating></rdf:Description>"),
+            Rdf("<rdf:Description xmp:Rating='2'><xmp:Rating>5</xmp:Rating></rdf:Description>"),
+            $"<other>{simple}</other>", Wrapped(simple+Rdf(""))
+        }) {
             File.WriteAllText(side,xml);
             var meta=Catalog.ReadInfo(photo);
             Check(meta.ContainsKey("error")&&!meta.ContainsKey("side"),"invalid sidecar read");
@@ -45,6 +55,14 @@ internal static class Checks
             try { Transfer.One(new(photo,"",3),output,false); } catch(InvalidDataException) { blocked=true; }
             Check(blocked&&!Directory.EnumerateFiles(output).Any()&&File.ReadAllText(side)==xml,"unsafe merge blocked");
         }
+        File.WriteAllText(side,Rdf("<rdf:Description/>"));
+        var unrated=Catalog.ReadInfo(photo);
+        Check(!unrated.ContainsKey("side")&&!unrated.ContainsKey("error"),"unrated sidecar");
+        File.WriteAllText(side,Wrapped(simple));
+        Check(Catalog.ReadInfo(photo)["side"]=="5","wrapped rating element");
+        Transfer.One(new(photo,"",2),output,false);
+        var copy=Catalog.Scan(output,default).Single();
+        Check(Catalog.ReadInfo(copy)["side"]=="2"&&File.ReadAllText(side)==Wrapped(simple),"only exported rating changed");
         File.WriteAllText(side,File.ReadAllText(original.Sidecar!).Replace("Rating=\"3\"","Rating=\"0\""));
         Check(Catalog.ReadInfo(photo)["side"]=="0","explicit zero rating");
     }
