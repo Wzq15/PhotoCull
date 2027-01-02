@@ -168,6 +168,12 @@ internal sealed class AnalysisQueue : IDisposable
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
+    static void DeleteCache(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     bool Save(string path, FrameResult value)
     {
         try
@@ -247,6 +253,7 @@ internal sealed class AnalysisQueue : IDisposable
                         }
                         if (shotFailed)
                         {
+                            if (refresh && kind == "eyes") DeleteCache(path);
                             value = new(shotDevice, error: crashReason);
                             if (++consecutiveFailedShots >= 4) throw new IOException("推理进程连续失败，已安全中止");
                         }
@@ -265,6 +272,7 @@ internal sealed class AnalysisQueue : IDisposable
                     else if (value?.eyes is { } eye) eyes[shot.Id] = eye;
                     else
                     {
+                        if (refresh && kind == "eyes") DeleteCache(path);
                         skipped++;
                         var reason = value?.error ?? "分析进程未返回有效结果";
                         failures[shot.Id] = reason;

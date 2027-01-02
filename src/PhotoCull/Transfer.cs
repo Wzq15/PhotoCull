@@ -72,6 +72,18 @@ internal static class Transfer
         string Dest(string name) => Path.Combine(folderPath, name);
         var xmp = Dest(Path.GetFileName(sidePath));
         if (files.Any(f => File.Exists(Dest(f.Name))) || File.Exists(xmp)) throw new IOException("目标已有同名文件");
+        // Prevent unrelated same-stem photos from different source folders from accidentally pairing or sharing XMP ratings.
+        if (Directory.Exists(folderPath))
+        {
+            var stem = Path.GetFileNameWithoutExtension(s.Primary.Name);
+            foreach (var existing in Directory.EnumerateFiles(folderPath, stem + ".*"))
+            {
+                var existingName = Path.GetFileName(existing);
+                if (string.Equals(Path.GetFileNameWithoutExtension(existingName), stem, StringComparison.OrdinalIgnoreCase)
+                    && Catalog.IsSupportedFile(Path.GetExtension(existingName)))
+                    throw new IOException("目标已有同主名文件，已跳过以避免错误配对或星级冲突");
+            }
+        }
 
         XDocument? doc = !move && item.Stars is >= 0 and <= 5 ? Rated(s.Sidecar, item.Stars.Value) : null;
         if (s.Sidecar != null && doc == null) files.Add(new FileInfo(s.Sidecar));

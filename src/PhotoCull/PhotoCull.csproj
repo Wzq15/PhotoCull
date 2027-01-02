@@ -7,7 +7,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.4.3</Version>
+    <Version>0.4.4</Version>
     <Microsoft_AI_DirectML_SkipDebugLayerCopy>true</Microsoft_AI_DirectML_SkipDebugLayerCopy>
     <Ovnative>$(NuGetPackageRoot)/openvino.runtime.win/2025.4.0/runtimes/win-x64/native</Ovnative>
     <ApplicationIcon>PhotoCull.ico</ApplicationIcon>

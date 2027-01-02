@@ -67,6 +67,7 @@ let colors=JSON.parse(localStorage.getItem('palette')||'null')||initialColors.sl
 let eyeOnly=false,order='name',sortDir=1,burst=false,band='',exact=-1,runId=0,job=null,update={},catColors=[];
 let groupSortOverride=false,subfoldersOn=false,folderFilter='',markFilter='all',formatFilter='all';
 let expandedFolders=new Set(['']),collapsedSections=new Set(),catRailQuery='';
+let gallerySections=new Map();
 const autoColors=[...initialColors,'#50bfca','#e386a8','#abc157','#aa917d','#919beb'];
 const colorForCat=i=>catColors[i]||autoColors[i%autoColors.length];
 const painted=p=>{const idx=cats.indexOf(p.cat);return idx>=0?colorForCat(idx):colors[p.color]};
@@ -106,7 +107,7 @@ let opt={...defaults,...read('options')};
 let shots=[],byId=new Map(),visible=[],selected=new Set(),undo=[],cats=[],mode='gallery',folderKey='',current,anchor,pin;
 let origin='all',minStars=0,tag='',attr=false,full=false,loading=false,indexed=false,done=0,restore='',exporting=false;
 let zoom=1,cx=.5,cy=.5,pinZoom=1,pinCx=.5,pinCy=.5,activeSlot='cand',toastTimer,hudTimer,refreshTimer,record='',section=0,viewSeq=0;
-let pendingHeroOpen=null,pendingStepDir=0,activeMenuBtn=null,heroClosingId=null,heroAbort=null;
+let pendingHeroOpen=null,pendingStepDir=0,activeMenuBtn=null,heroClosingId=null,heroAbort=null,adoptedCats=false;
 
 function notify(text){
  $('toast').onclick=null;$('toast').textContent=text; cls('toast','show',true);
@@ -143,12 +144,25 @@ function write(key,value){
  try{localStorage.setItem(key,JSON.stringify(value))}
  catch{notify('本机记录空间不足，本次更改无法保存')}
 }
-function save(){
+// Only an explicit edit can replace an existing shared color. Opening an older
+// folder may seed missing entries, but must never roll back a newer palette.
+function syncGlobalCatColors(edited){
+ const map=read('v2:catColors')||{};
+ let dirty=false;
+ cats.forEach((name,i)=>{
+  const k=name.toUpperCase(),col=colorForCat(i);
+  if((name===edited||!map[k])&&map[k]!==col){map[k]=col;dirty=true}
+ });
+ if(dirty)write('v2:catColors',map);
+}
+function save(edited){
  write('options',opt);
+ syncGlobalCatColors(edited);
  if(folderKey)write('v2:'+folderKey,{cats,catColors,archive,current:restore||current?.id});
 }
-function classified(p){return !!p.cat}
-function isKept(p){return p.mark==='pick'||classified(p)}
+function isRejected(p){return p.mark==='reject'}
+function classified(p){return !isRejected(p)&&!!p.cat}
+function isKept(p){return !isRejected(p)&&(p.mark==='pick'||!!p.cat)}
 function colorButtons(){
  return colors.map((color,i)=>`<button type="button" class="swatch ${current?.color===i?'chosen':''}" style="--ink:${color}" data-cmd="color-${i}" title="颜色标记 ${i+1}"></button>`).join('')+btn('noColor','清除颜色');
 }
@@ -203,6 +217,7 @@ function select(p,e){
  restore='';
  if(e.shiftKey&&visible.includes(anchor)){
   const a=visible.indexOf(anchor),b=visible.indexOf(p);
+  if(b<0)return;
   selected=new Set(visible.slice(Math.min(a,b),Math.max(a,b)+1));current=p;
  }else if(e.ctrlKey){
   if(selected.has(p)&&selected.size>1)selected.delete(p);else selected.add(p);
@@ -212,13 +227,15 @@ function select(p,e){
 }
 function resetZoom(){zoom=1;cx=cy=.5;pinZoom=1;pinCx=pinCy=.5}
 function navigate(step){
- if(!visible.length)return;
+ const pool=visible;
+ if(!pool.length)return;
  cancelUpgrades();
- let i=visible.indexOf(current);
- do{i=(i+step+visible.length)%visible.length}while(mode==='compare'&&visible[i]===pin&&visible.length>1);
+ let i=pool.indexOf(current);
+ if(i<0)i=step>0?-1:0;
+ do{i=(i+step+pool.length)%pool.length}while(mode==='compare'&&pool[i]===pin&&pool.length>1);
  if(mode==='loupe'&&!opt.lockZoom)resetZoom();
  pendingStepDir=mode==='loupe'?step:0;
- focusShot(visible[i]);render(true);
+ focusShot(pool[i]);render(true);
 }
 function captureThumbSource(p,fromEl){
  if(!p)return null;
@@ -359,7 +376,7 @@ function view(next,opts={}){
  cancelUpgrades();
  if(next==='compare'){
   if(visible.length<2)return notify('请先打开至少两张照片');
-  const pair=selected.size>1?visible.filter(p=>selected.has(p)):[current,visible[(visible.indexOf(current)+1)%visible.length]];
+  const pair=opts.pair||(selected.size>1?visible.filter(p=>selected.has(p)):[current,visible[(visible.indexOf(current)+1)%visible.length]]);
   pin=pair[0];activeSlot='cand';focusShot(pair[1]);
  }else if(next==='survey'){
   if(selected.size<2){
@@ -377,8 +394,11 @@ function compareScore(a,b,asc=false){
  if(!a.q||!b.q)return Number(!!b.q)-Number(!!a.q);
  return asc?a.q.score-b.q.score:b.q.score-a.q.score;
 }
-function sortList(items,by){
- const d=sortDir;
+function effectiveSort(){
+ if(!groupSortOverride&&(group||burst))return {by:!group&&order==='low'?'low':'high',dir:1};
+ return {by:order,dir:sortDir};
+}
+function sortList(items,{by,dir:d}){
  if(by==='high'||by==='low'){
   const asc=by==='low'?(d>0):(d<0);
   return items.sort((a,b)=>compareScore(a,b,asc));
@@ -424,32 +444,47 @@ function buildFolderTree(){
 function filterShots(){
  const old=visible.indexOf(current);
  visible=shots.filter(p=>matchFolder(p,folderFilter)
-  &&(markFilter==='all'||(markFilter==='pick'?isKept(p):markFilter==='reject'?p.mark==='reject':!isKept(p)&&p.mark!=='reject'))
+  &&(markFilter==='all'||(markFilter==='pick'?isKept(p):markFilter==='reject'?isRejected(p):!isKept(p)&&!isRejected(p)))
   &&(formatFilter==='all'||(formatFilter==='raw'?p.raw:formatFilter==='pair'?!!p.pair:!p.raw))
-  &&(!eyeOnly||p.eye?.suspects.length)&&(!tag||p.cat===tag)&&(tint===null||p.color===tint)
+  &&(!eyeOnly||p.eye?.suspects.length)&&(!tag||(p.cat===tag&&(markFilter==='reject'||!isRejected(p))))&&(tint===null||p.color===tint)
   &&(!group||p.group===group&&(!topThree||p.q&&p.rank<=3))&&(!band||level(p)===band)
   &&(exact<0||Number(rating(p,'all')||0)===exact)
   &&(!minStars&&origin==='all'||Number(rating(p))>=minStars));
- // Issue #25: entering a similar group defaults to high-score-first, but explicit user sort always wins.
- if(group){
-  sortList(visible,groupSortOverride?order:'high');
- }else if(burst){
-  const effectiveOrder=groupSortOverride?order:(order==='low'?'low':'high');
+ const sorting=effectiveSort();
+ if(!group&&burst){
   const blocks=new Map();
   for(const p of visible){
    const key=p.group??p;
    if(!blocks.has(key))blocks.set(key,[]);
    blocks.get(key).push(p);
   }
-  visible=[...blocks.values()].flatMap(items=>sortList(items,effectiveOrder));
+  visible=[...blocks.values()].flatMap(items=>sortList(items,sorting));
  }else{
-  sortList(visible,order);
+  sortList(visible,sorting);
+ }
+ // Keep the headers even when no cards are expanded. All photo operations use
+ // the same ordered list as the gallery, including after a filter removes sections.
+ gallerySections=new Map();
+ if(!group){
+  const fm=new Map();
+  for(const p of visible){
+   const f=p.folder||'';
+   if(!fm.has(f))fm.set(f,[]);
+   fm.get(f).push(p);
+  }
+  if(fm.size>1||(folderFilter&&fm.size)){
+   gallerySections=fm;
+   visible=[];
+   for(const [dir,items] of fm)if(!collapsedSections.has(dir)){
+    for(const p of items)visible.push(p);
+   }
+  }
  }
  const shown=new Set(visible);
  selected=new Set([...selected].filter(p=>shown.has(p)));
- if(!visible.includes(current)){
-  current=visible[clamp(old,0,visible.length-1)];
-  if(current)selected=new Set([current]);
+ if(!shown.has(current)){
+  current=selected.values().next().value??visible[clamp(old,0,visible.length-1)];
+  if(current)selected.add(current);
   anchor=current;
  }
  if(!visible.includes(anchor))anchor=current;
@@ -464,24 +499,37 @@ chrome.webview.addEventListener('message',({data:m})=>{
   const old=v2||read(folderKey)||{};
   restore=old.current||'';
   cats=v2?(old.cats||[]).slice():(old.cats||[]).slice(0,10);
-  catColors=Array.from({length:Math.max(10,cats.length)},(_,i)=>old.catColors?.[i]||autoColors[i%autoColors.length]);
+  const palette=read('v2:catColors')||{};
+  catColors=Array.from({length:Math.max(10,cats.length)},(_,i)=>
+   (i<cats.length&&palette[cats[i].toUpperCase()])||old.catColors?.[i]||autoColors[i%autoColors.length]);
   job=null;eyeOnly=false;order='name';sortDir=1;groupSortOverride=false;band='';exact=-1;burst=false;
   markFilter='all';formatFilter='all';folderFilter='';subfoldersOn=!!m.subfolders;expandedFolders=new Set(['']);collapsedSections=new Set();
   archive=old.archive||(!v2?old.cats?.slice(10):[])||[];
-  legacy=[];analysis=null;group='';galleryReturn=null;tint=null;
+  legacy=[];analysis=null;group='';galleryReturn=null;tint=null;adoptedCats=false;
   shots=[];byId.clear();visible=[];selected.clear();undo=[];origin='all';tag='';minStars=0;
   current=anchor=pin=null;mode='gallery';loading=true;indexed=false;done=0;
   $('sourceLabel').textContent=m.folder||'照片目录';render();break;
  }
  case 'subfolders':
   subfoldersOn=!!m.enabled;sidebar();break;
- case 'add':
+ case 'add':{
+  const colorMap=read('v2:catColors')||{};
   for(const p of m.items){
    const prior=read('s'+p.id);
    const saved=read('v2:s'+p.id)||prior;
    Object.assign(p,{info:{},color:null,cat:'',mark:'',ratio:1.5,folder:p.folder||''},saved);
    if(prior?.mark==='pick')legacy.push(p);
-   if(!cats.includes(p.cat)&&!archive.includes(p.cat))p.cat='';
+   // BUG 02: preserve existing photo categories when opening from parent/child folders by adopting them with consistent color.
+   if(p.cat&&!cats.includes(p.cat)&&!archive.includes(p.cat)){
+    const ci=cats.findIndex(c=>c.toUpperCase()===p.cat.toUpperCase());
+    if(ci>=0)p.cat=cats[ci];
+    else{
+     const idx=cats.length;
+     cats.push(p.cat);
+     catColors[idx]=colorMap[p.cat.toUpperCase()]||autoColors[idx%autoColors.length];
+     adoptedCats=true;
+    }
+   }
    shots.push(p);byId.set(p.id,p);
    if(p.folder){
     const parts=p.folder.split('/');
@@ -491,7 +539,8 @@ chrome.webview.addEventListener('message',({data:m})=>{
   }
   if(restore&&byId.has(restore))focusShot(byId.get(restore));
   render(true);break;
- case 'indexed':indexed=true;restore='';render(true);break;
+ }
+ case 'indexed':indexed=true;restore='';if(adoptedCats){adoptedCats=false;save()}render(true);break;
  case 'meta':
   for(const {id,info} of m.items){
    const p=byId.get(id);if(!p)continue;
@@ -578,7 +627,7 @@ chrome.webview.addEventListener('message',({data:m})=>{
  }
 });
 function metadataUpdate(){
- if(minStars||exact>=0||order!=='name'||origin!=='all'||!shots.length)render();
+ if(minStars||exact>=0||order!=='name'||origin!=='all'||!current)render();
  else{
   sidebar();inspect();status();
   all('.star-btn').forEach((b,i)=>b.classList.toggle('on',i<Number(rating(current,'all'))));
@@ -611,12 +660,12 @@ function renderFolderTree(){
 }
 function sidebar(){
  renderFolderTree();
- const keptN=shots.filter(isKept).length,rejN=shots.filter(p=>p.mark==='reject').length;
+ const keptN=shots.filter(isKept).length,rejN=shots.filter(isRejected).length,unmarkedN=Math.max(0,shots.length-keptN-rejN);
  set('markList',[
-  ['all','全部',shots.length],['pick','已保留',keptN],['reject','已淘汰',rejN],['unmarked','未初筛',shots.length-keptN-rejN]
+  ['all','全部',shots.length],['pick','已保留',keptN],['reject','已淘汰',rejN],['unmarked','未初筛',unmarkedN]
  ].map(([k,n,c])=>row('markFilter-'+k,n,c,markFilter===k)).join(''));
  const cc=new Map();
- for(const p of shots)cc.set(p.cat,(cc.get(p.cat)||0)+1);
+ for(const p of shots)if(!isRejected(p)&&p.cat)cc.set(p.cat,(cc.get(p.cat)||0)+1);
  $('btnAddCat').disabled=!indexed;
  set('catList',cats.map((name,i)=>{
   const col=colorForCat(i),assigned=current?.cat===name;
@@ -638,9 +687,10 @@ function sidebar(){
 }
 function status(){
  $('fileCount').textContent=shots.length?shots.length+' 张':'';
- $('sortBy').value=order;
- if($('sortLabel'))$('sortLabel').textContent=sortLabels[order]||'按名称';
- cls('btnSortDir','flipped',sortDir<0);
+ const {by,dir}=effectiveSort();
+ $('sortBy').value=by;
+ if($('sortLabel'))$('sortLabel').textContent=sortLabels[by]||'按名称';
+ cls('btnSortDir','flipped',dir<0);
  cls('groupToggle','active',burst);
  cls('btnToggleLeft','active',!$('leftPanel').classList.contains('collapsed'));
  cls('btnToggleRight','active',!$('rightPanel').classList.contains('collapsed'));
@@ -711,7 +761,7 @@ function render(reveal=false){
  filterShots();$('previewSec').hidden=mode!=='gallery';sidebar();toolbar();status();inspect();
  // Update filmstrip visibility BEFORE gallery/viewer so stageMain already has final height for FLIP hero rects.
  filmstrip(reveal);
- if(!current){
+ if(!current&&!gallerySections.size){
   set('stageMain',`<div class="welcome">
    <div class="welcome-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-5 5-3-3-5 5"/></svg></div>
    <h2>${loading?'正在读取照片…':shots.length?'没有符合条件的照片':folderKey?'这里没有可识别的照片':'从一组照片开始'}</h2>
@@ -760,13 +810,6 @@ function layout(){
  cls('wall','dense',dense&&!isWf);
  cls('wall','waterfall',isWf);
 
- const folderMap=new Map();
- for(const p of visible){
-  const f=p.folder||'';
-  if(!folderMap.has(f))folderMap.set(f,[]);
-  folderMap.get(f).push(p);
- }
- const useSections=folderMap.size>1||(folderFilter&&folderMap.size===1);
  positions=[];sectionHeaders=[];
  let cursorY=12;
 
@@ -789,10 +832,10 @@ function layout(){
   return startY+Math.ceil(items.length/n)*(h+gap);
  };
 
- if(!useSections){
+ if(!gallerySections.size){
   cursorY=placeBlock(visible,cursorY);
  }else{
-  for(const [dir,items] of folderMap.entries()){
+  for(const [dir,items] of gallerySections){
    const collapsed=collapsedSections.has(dir);
    sectionHeaders.push({dir,label:dir||$('sourceLabel').textContent,count:items.length,y:cursorY,collapsed});
    cursorY+=38;
@@ -1259,16 +1302,24 @@ function batchCategories(){
 }
 function commitBatchCategories(){
  const lines=$('bulkCatsInput').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
- const seen=new Set(),next=[],nextCols=[];
+ const seen=new Set(),next=[],nextCols=[],renameMap=new Map();
+ const palette=read('v2:catColors')||{};
  for(const name of lines){
   const u=name.toUpperCase();if(seen.has(u))continue;seen.add(u);
   const oldIdx=cats.findIndex(c=>c.toUpperCase()===u);
+  if(oldIdx>=0&&cats[oldIdx]!==name)renameMap.set(cats[oldIdx],name);
   next.push(name);
-  nextCols.push(oldIdx>=0?colorForCat(oldIdx):autoColors[next.length-1>=0?(next.length-1)%autoColors.length:0]);
+  nextCols.push(oldIdx>=0?colorForCat(oldIdx):palette[u]||autoColors[(next.length-1)%autoColors.length]);
  }
- const valid=new Set(next);
- for(const p of shots)if(p.cat&&!valid.has(p.cat))change(p,{cat:''});
- if(tag&&!valid.has(tag))tag='';
+ const valid=new Set([...next,...archive]);
+ const remap=c=>!c?'':renameMap.has(c)?renameMap.get(c):valid.has(c)?c:'';
+ for(const p of shots){
+  const mapped=remap(p.cat);
+  if(mapped!==p.cat)change(p,{cat:mapped});
+ }
+ // BUG 07: keep undo history synchronized with batch category renames and deletions.
+ for(const entry of undo)for(const [,vals] of entry)if(vals.cat)vals.cat=remap(vals.cat);
+ if(tag)tag=remap(tag);
  cats=next;catColors=nextCols;
  save();action('close');render();notify(`已更新 ${cats.length} 个分类目录`);
 }
@@ -1292,7 +1343,7 @@ function commitCategory(remove=false){
   for(const entry of undo)for(const [,vals] of entry)if(vals.cat===old)vals.cat=name;
   if(remove)cats.splice(editIndex,1);else cats[editIndex]=name;
  }
- save();action('close');render();
+ save(remove?undefined:name);action('close');render();
 }
 function editColors(){
  dialog('自定义颜色标记',`<p>点击色块选色。调整后，使用该色标的照片会一起更新。</p>
@@ -1311,14 +1362,15 @@ function exportFolders(){
  return result;
 }
 function exportDialog(){
+ const allowRej=markFilter==='reject';
  const scopes=[
   ['已保留 / 已分类',shots.filter(isKept)],
   ['已分类',shots.filter(classified)],
-  ['当前选中',[...selected]],
-  ['当前筛选结果',visible],
-  ['旧版入选记录',legacy]
+  ['当前选中',allowRej?[...selected]:[...selected].filter(p=>!isRejected(p))],
+  ['当前筛选结果',allowRej?visible:visible.filter(p=>!isRejected(p))],
+  ['旧版入选记录',legacy.filter(p=>!isRejected(p))]
  ].filter(([,items])=>items.length);
- if(!scopes.length)return notify('请先选择或保留照片');
+ if(!scopes.length)return notify('没有可导出的照片（已淘汰照片默认不参与导出）');
  dialog('导出原片',`<select id="scope" class="sr-select">${scopes.map(([label,items],i)=>`<option value="${i}">${label} · ${items.length} 组</option>`).join('')}</select>
   <button type="button" class="btn dropdown-trigger" id="btnScopeMenu" data-cmd="scopeMenu"><span class="ctx-l">${ic('layers','ic-sm')}<span id="scopeLabel">${esc(scopes[0][0])} · ${scopes[0][1].length} 组</span></span>${ic('chevDown','ic-xs')}</button>
   <p>选定目标目录后，将按分类自动建立子文件夹，未分类的照片放在目标根目录。重名文件整组跳过。</p>
@@ -1612,7 +1664,11 @@ function action(cmd,e={}){
  }
  if(cmd.startsWith('layout-')){opt.layout=cmd.slice(7);save();if(active('settingsBg'))settings();render(true);settleStage();pulseAction(opt.layout==='waterfall'?'image':'gridSm',opt.layout==='waterfall'?'现代瀑布流':'高效网格');return}
  if(cmd==='layout'){opt.layout=opt.layout==='grid'?'waterfall':'grid';save();render(true);settleStage();pulseAction(opt.layout==='waterfall'?'image':'gridSm',opt.layout==='waterfall'?'现代瀑布流':'高效网格');return}
- if(cmd==='sortDir'){sortDir=-sortDir;groupSortOverride=true;render(true);settleStage();pulseAction('swap',sortDir>0?'默认方向':'反向排序');return}
+ if(cmd==='sortDir'){
+  const {by,dir}=effectiveSort();
+  order=by;sortDir=-dir;groupSortOverride=true;
+  render(true);settleStage();pulseAction('swap',sortDir>0?'默认方向':'反向排序');return;
+ }
  if(cmd.startsWith('setSort-')){
   order=cmd.slice(8);sortDir=1;groupSortOverride=true;
   if(!group)burst=false;
@@ -1628,7 +1684,7 @@ function action(cmd,e={}){
  if(cmd==='tagClear'){tag='';render(true);settleStage();return}
  if(cmd.startsWith('format-')){formatFilter=cmd.slice(7);render(true);settleStage();return}
  if(cmd==='bandClear'){band='';render(true);settleStage();return}
- if(cmd.startsWith('folder-')){folderFilter=cmd.slice(7);render(true);settleStage();return}
+ if(cmd.startsWith('folder-')){folderFilter=cmd.slice(7);if(folderFilter)collapsedSections.delete(folderFilter);render(true);settleStage();return}
  if(cmd.startsWith('markFilter-')){markFilter=cmd.slice(11);render(true);settleStage();return}
  if(cmd.startsWith('band-')){band=band===cmd.slice(5)?'':cmd.slice(5);render(true);settleStage();return}
  if(cmd.startsWith('exact-')){const n=+cmd.slice(6);exact=exact===n?-1:n;minStars=0;origin='all';render(true);settleStage();return}
@@ -1692,10 +1748,11 @@ function action(cmd,e={}){
    ['stars','按星级','star'],
    ['size','按文件体积','hardDrive']
   ];
-  showMenu(ctxHead('排序方式',sortDir>0?'默认方向':'反向')+
-   opts.map(([k,l,icon])=>ctxRow('setSort-'+k,l,{icon,active:order===k})).join('')+
+  const {by,dir}=effectiveSort();
+  showMenu(ctxHead('排序方式',dir>0?'默认方向':'反向')+
+   opts.map(([k,l,icon])=>ctxRow('setSort-'+k,l,{icon,active:by===k})).join('')+
    ctxSep+
-   ctxRow('sortDir',sortDir>0?'切换为反向排序':'切换为默认顺序',{icon:'swap'}),r.left,r.bottom+4,false,el);
+   ctxRow('sortDir',dir>0?'切换为反向排序':'切换为默认顺序',{icon:'swap'}),r.left,r.bottom+4,false,el);
   return;
  }
  case 'scopeMenu':{
@@ -1710,7 +1767,7 @@ function action(cmd,e={}){
  case 'quickCat':{
   const el=e.target.closest('button');
   const r=el.getBoundingClientRect();
-  const cc=new Map();for(const p of shots)cc.set(p.cat,(cc.get(p.cat)||0)+1);
+  const cc=new Map();for(const p of shots)if(!isRejected(p)&&p.cat)cc.set(p.cat,(cc.get(p.cat)||0)+1);
   showMenu(ctxHead('按分类筛选',cats.length?cats.length+' 类':'')+
    ctxRow('tagClear','全部分类',{icon:'tag',count:shots.length,active:!tag})+
    (cats.length?ctxSep+cats.map((n,i)=>ctxRow('tag-'+i,n,{dotCol:colorForCat(i),count:cc.get(n)||0,active:tag===n})).join(''):''),
@@ -1771,9 +1828,9 @@ function action(cmd,e={}){
   if(!topThree&&!groupItems().some(p=>p.q))return notify('请先给本组照片评分');
   topThree=!topThree;break;
  case 'topPair':{
-  const pair=visible.filter(p=>p.q).sort((a,b)=>compareScore(a,b)).slice(0,2);
+  const pair=visible.filter(p=>p.q).sort((a,b)=>compareScore(a,b,false)).slice(0,2);
   if(pair.length<2)return notify('需要至少两张已评分的照片');
-  order='high';groupSortOverride=true;filterShots();selected=new Set(pair);return view('compare');
+  order='high';sortDir=1;groupSortOverride=true;filterShots();selected=new Set(pair);return view('compare',{pair});
  }
  case 'clearGroups':clearGroups();break;
  case 'clearScores':clearScores();break;
@@ -1788,7 +1845,12 @@ function action(cmd,e={}){
  case 'allAI':group='';groupSortOverride=false;break;
  case 'undo':{
   const last=undo.pop();if(!last)return;
-  for(const [p,values] of last)change(p,values);
+  const validCats=new Set([...cats,...archive]);
+  for(const [p,values] of last){
+   const safe={...values};
+   if(safe.cat&&!validCats.has(safe.cat))safe.cat='';
+   change(p,safe);
+  }
   selected=new Set(last.map(([p])=>p));current=last[0][0];pulseAction('history','已撤销上一步');break;
  }
  case 'filter':attr=!attr;break;
@@ -1870,7 +1932,7 @@ document.onclick=e=>{
  if(secfold){
   const dir=secfold.dataset.secfold;
   if(collapsedSections.has(dir))collapsedSections.delete(dir);else collapsedSections.add(dir);
-  return layout();
+  return render();
  }
  const qm=e.target.closest('[data-qmark]');
  if(qm){

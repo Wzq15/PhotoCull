@@ -9,9 +9,9 @@
 | 项目 | 当前值 |
 | --- | --- |
 | 仓库 | `Wzq15/PhotoCull` |
-| 目标版本 | `v0.4.3` |
-| 上一正式基线 | `v0.4.2`（提交 `21d58aa`） |
-| 开发分支 | `fix/windows-043` |
+| 目标版本 | `v0.4.4`（稳定性更新） |
+| 上一正式基线 | `v0.4.3`（提交 `4822034`） |
+| 开发分支 | `fix/windows-044` |
 | 桌面框架 | C# / .NET 10 / WPF + WebView2 |
 | UI 架构 | **E+C+A 融合工作台**（方案 E 现代暗房瀑布流 + 方案 C 高效连拍网格与顶栏快筛 + 方案 A 可折叠完整参数面板） |
 | RAW 解码 | LibRaw 0.22.3（常规）+ 独立编译 `libraw_he.dll`（尼康 HE/HE\*），16-bit 线性原图曝光校准管线 |
@@ -20,7 +20,66 @@
 
 ---
 
-## 2. v0.4.3 已完成改动与根因记录
+## 2. v0.4.4 稳定性修复记录（11 项）
+
+本次基于 `v0.4.3`（`4822034`）进行纯稳定性修复，不新增功能、不改动整体 UI 布局，完整保留既有 RAW 解码、NPU/GPU 加速与原片保护机制。
+
+### P0 — 必须优先修复
+
+1. **BUG 01：已淘汰照片仍然参与导出，且未初筛统计可能出现负数**
+   - **根因**：[app.js](src/PhotoCull/UI/app.js) 中 `classified(p)` 与 `isKept(p)` 未检查 `p.mark === 'reject'`，照片先归类再标记淘汰后同时落入「已保留」与「已淘汰」，导致 `shots.length - keptN - rejN` 为负数，且默认导出清单（`已保留 / 已分类`、`已分类`）仍包含淘汰片。
+   - **修复**：引入 `isRejected(p)`，令 `classified(p)` 与 `isKept(p)` 严格优先排除 `reject` 状态；侧栏分类计数与非淘汰态的分类筛选同步排除淘汰片；导出弹窗在非「仅看已淘汰」模式下默认从全部导出范围排除淘汰照片（`legacy` 同样过滤淘汰片），取消淘汰后仍可无损恢复原有分类。
+   - **验证**：[Checks.cs](tests/Checks.cs) 新增 BUG 01 回归测试，验证归类后再淘汰时 `isKept/classified` 为 `false`、初筛三项统计互斥且非负、默认导出清单不含淘汰片、取消淘汰后分类恢复。
+
+2. **BUG 02：跨目录浏览导致分类记录丢失**
+   - **根因**：`Shot.Id` 按文件绝对路径与元信息生成（跨父/子目录唯一），但分类目录列表仅按当前打开的 `folderKey` 单独保存；[app.js](src/PhotoCull/UI/app.js) `case 'add'` 中 `if (!cats.includes(p.cat) && !archive.includes(p.cat)) p.cat = ''` 会在从子目录入口打开已分类照片时清空内存 `p.cat`，随后在子目录改星调用 `change()` 时把空分类写回 `v2:s<id>`，导致返回父目录后分类永久丢失。
+   - **修复**：`case 'add'` 不再清空非当前 `folderKey` 列表中的既有分类，而是自动将其纳入当前会话 `cats`（同时保留旧版 `archive` 迁移语义），并通过全局 `v2:catColors` 映射保持同一分类在父/子目录间的配色一致，索引完成后落盘保存。
+   - **验证**：[Checks.cs](tests/Checks.cs) 新增 BUG 02 回归测试，模拟父目录建类并归类+设色标 → 直接打开子目录核验分类与色标并改星 → 返回父目录核验分类、星级与色标全部一致。
+
+3. **BUG 03：不同来源的同名 RAW 和 JPEG 导出到同一目录后错误配对**
+   - **根因**：[Transfer.cs](src/PhotoCull/Transfer.cs) 仅检查目标路径是否存在完全同名文件或 `.xmp` 文件，未检查目标目录是否已存在不同扩展名但同主干名（stem）的影像或旁车文件；不同子目录的独立 `same01.dng` 与 `same01.jpg` 导出到同一目录后会被后续扫描误配对或错误共享 `.xmp` 星级。
+   - **修复**：在 [Catalog.cs](src/PhotoCull/Catalog.cs) 抽取 `Catalog.IsSupportedFile(ext)` 统一受支持影像与 `.xmp` 扩展名判断；[Transfer.cs](src/PhotoCull/Transfer.cs) 在写入前增加同目录同主干名冲突检测，保留原有配对组在单次 `Transfer.One` 内的完整导出，遇到跨来源同主名碰撞时整组跳过并报明确原因。
+   - **验证**：[Checks.cs](tests/Checks.cs) 新增 BUG 03 回归测试，验证双向导出顺序（先 RAW+XMP 后 JPEG、先无旁车 JPEG 后 RAW+XMP）均拦截冲突，避免误配对与 XMP 污染。
+
+### P1 — 功能修复
+
+4. **BUG 04：跨目录按技术分排序后，Shift 连选与方向键导航错位**
+   - **根因**：多子目录画廊在 `layout()` 中按文件夹分块渲染，但 `visible` 数组仍保持跨目录全局排序，导致屏幕显示顺序（按文件夹分块）与内部 `visible` 顺序不一致，`Shift` 连选会误选其他目录照片，方向键也会跨区乱跳。
+   - `filterShots()` 按画廊目录的显示顺序生成 `visible`，连选、方向键和批量操作共用这份列表。
+   - **验证**：[Checks.cs](tests/Checks.cs) 新增 BUG 04 回归测试，构造 `A/a1(96), B/b1(90), A/a2(82), B/b2(74)` 跨目录分数交错场景，验证按分值排序后 `visible` 为 `a1, a2, b1, b2`，`Shift` 连选 `a1→a2` 不误选 `b1`，右键导航从 `a1` 精确到 `a2`。
+
+5. **BUG 05：反向排序下进入相似组出现低分优先及对比前两张左右颠倒**
+   - **根因**：[app.js](src/PhotoCull/UI/app.js) 进入相似组仅重置 `groupSortOverride = false`，未屏蔽画廊残留的 `sortDir = -1`，导致 `sortList(visible, 'high')` 反向输出低分在前；同时 `topPair` 未重置 `sortDir = 1` 且依赖 `visible` 顺序挑选左右窗格，导致低分被放进左侧 `pin`。
+   - **修复**：进入相似组且未手动覆盖排序时，`filterShots()` 固定按 `compareScore(a, b, false)` 高分到低分排序（`status()` 同步显示真实有效排序与方向）；在组内手动切换方向/排序仍立即生效；`topPair` 重置 `sortDir = 1` 并通过 `view('compare', { pair })` 显式把最高分锁定在左侧 `pin`、次高分放在右侧 `current`。
+   - **验证**：[Checks.cs](tests/Checks.cs) 新增 BUG 05 回归测试，验证画廊 `sortDir = -1` 进入相似组仍高分在前、组内手动反转生效、反转状态下点「对比前两张」最高分仍在左侧。
+
+6. **BUG 06：闭眼强制复查失败后仍复用旧磁盘缓存**
+   - **根因**：[AnalysisQueue.cs](src/PhotoCull/AnalysisQueue.cs) 在 `refresh == true` 强制复查闭眼失败时仅记录 `failures`，未删除 `Analysis-v4/eyes-<id>.json` 旧缓存文件，后续非强制复查会直接命中过期磁盘缓存。
+   - **修复**：新增 `DeleteCache(path)`，当 `refresh && kind == "eyes"` 发生解码/分析失败或子进程异常退出时同步删除对应磁盘缓存文件（用户主动取消时不误删未处理项）。
+   - **验证**：[Checks.cs](tests/Checks.cs) 新增 BUG 06 回归测试，验证首次闭眼检测落盘缓存 → 破坏文件后强制复查失败 → 再次常规检查不再命中旧缓存（`reused == 0, skipped == 1`）。
+
+7. **BUG 07：批量删除分类后执行撤销恢复无效分类**
+   - **根因**：[app.js](src/PhotoCull/UI/app.js) 的 `commitBatchCategories()` 仅清理了 `shots` 与 `tag`，未同步更新/清理 `undo` 历史栈，也未处理仅大小写变化的分类名重映射，导致撤销后恢复已删除的无效分类引用。
+   - **修复**：`commitBatchCategories()` 同步构建大小写重命名映射并清洗 `shots`、`tag` 与全部 `undo` 条目；同时在 `case 'undo'` 内增加针对 `cats ∪ archive` 的防御校验，确保撤销绝不恢复无效分类。
+   - **验证**：[Checks.cs](tests/Checks.cs) 新增 BUG 07 回归测试，验证归入「待删类」→ 改归「保留类」→ 批量删除「待删类」→ 执行 `undo` 后 `cat` 清空且不会恢复已删分类。
+
+### 目录折叠、配色与排序的补充回归
+
+8. **自动前进误选隐藏照片**。画廊保留目录标题，折叠时重新计算可选照片并移除隐藏选择。测试折叠中间目录后连续标记，确认默认导出清单只有最后一张可见的保留片。
+9. **筛选后全选失效**。仅在显示可折叠标题时应用折叠状态。筛选后只剩一个无标题分区时，全选应包含画面中的每一张。全部折叠时，方向键和标记操作都不会选中照片，目录标题仍可展开。
+10. **分类颜色回退**。重新打开目录时优先读取同名分类的共享配色。原有目录记录只能补充缺失的颜色，用户手动编辑才会更新已有配色。测试覆盖父子目录双向改色，同时检查独立色标和星级。
+11. **相似组排序菜单显示错误**。列表、工具栏、菜单和方向切换统一使用 `effectiveSort()`。从反向名称排序进入相似组后，工具栏和菜单都应显示分值从高到低。
+
+### v0.4.4 实测汇总
+
+- `node --check src/PhotoCull/UI/app.js`、`git diff --check`、`python -X utf8 scripts/check_project.py`：全部通过。
+- `./scripts/build-windows.ps1`：0 警告、0 错误产出 `PhotoCull-0.4.4-Windows-x64-Setup.msi` 与 `PhotoCull-0.4.4-Windows-x64-Portable.zip`。
+- Windows 界面测试通过 246 条检查，覆盖上述 11 项问题及 7 个品牌的 8 种 RAW 格式。实测亮度差为 -0.12 至 +0.31 EV。尼康 Z6 III 无损压缩 NEF 在单图和对比下均加载到 6064 × 4040，评分采用原图。此次没有 HE 或 HE* 实拍样片。
+- 公开样片集 `PhotoCull-TestKit-043` 中 26 张照片全部完成 Intel NPU 分组、DirectML 评分与闭眼检查，未跳过或重试。26 份副本与原件一致，导出的 XMP 均读回 4 星，源文件 SHA-256 均未变化。
+
+---
+
+## 2.1 v0.4.3 已完成改动与根因记录（历史基线）
 
 ### P0 — 已知 Bug 修复
 
